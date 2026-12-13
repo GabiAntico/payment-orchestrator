@@ -86,3 +86,26 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Status:** Accepted · 2026-12-13
 - **Decision:** work is split into small PRs with one purpose each, following [`.agents/skills/incremental-handoff/SKILL.md`](../.agents/skills/incremental-handoff/SKILL.md). The plan lives in a GitHub issue labelled `plan`; the state of each PR in a `<!-- handoff -->` comment on it.
 - **Reason:** small PRs are easy to review and explain, and any agent or person can resume the work after an interruption.
+
+## D-011 — API documentation is public
+
+- **Status:** Accepted · 2026-12-13
+- **Decision:** the OpenAPI document (`/openapi/v1.json`) and the Scalar UI (`/scalar`) are served in every environment, not only in Development.
+- **Reason:** this is a demo API: whoever evaluates it should be able to explore and try it from the deployed URL. A real payments API would publish curated documentation separately and keep internal endpoints out of it.
+
+## D-012 — Cross-cutting API conventions
+
+- **Status:** Accepted · 2026-12-13
+- **Decision:**
+  - **Errors** use RFC 9457 problem details (`application/problem+json`) for every error response: unhandled exceptions (no internal details leaked) and empty error responses such as 404 or 405.
+  - **Correlation id:** every request gets an `X-Correlation-Id`, taken from the caller when it is valid (at most 64 characters: letters, digits, `-`, `_`, `.`) or generated. It is returned in the response header, added to every log entry as a logging scope and included in problem details as `correlationId`. The caller's value is validated because it ends up in logs.
+  - **Logs:** structured JSON on the console outside Development (hosting platforms collect stdout), with scopes, so the correlation id is a field of every entry. Readable single-line logs in Development.
+  - **Health:** `GET /health`, used by the hosting platform to know whether the service is alive.
+
+## D-013 — Test runner and local checks
+
+- **Status:** Accepted · 2026-12-13
+- **Decision:**
+  - Tests use xUnit v3 on **Microsoft.Testing.Platform** (`global.json` → `test.runner`), the runner `dotnet test` uses natively since .NET 10.
+  - Two test projects: `UnitTests` (domain and application rules, plus architecture tests that enforce the layer dependency rule) and `IntegrationTests` (the real API host through `WebApplicationFactory`).
+  - `scripts/check-in-docker.sh` runs the CI checks inside the official .NET SDK container. The owner's machine enforces Windows Smart App Control, which blocks freshly built unsigned binaries such as test hosts, so tests run in Linux containers locally, as in CI.

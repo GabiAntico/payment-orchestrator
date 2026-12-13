@@ -23,14 +23,22 @@ A small **payment orchestrator** written in .NET: merchants integrate one API, a
 
 ```
 .
-├── src/                      # application projects (created in the first PRs)
-├── tests/                    # unit and integration test projects
+├── src/
+│   ├── PaymentOrchestrator.Domain/          # entities, value objects, business rules (no dependencies)
+│   ├── PaymentOrchestrator.Application/     # use cases and the interfaces they need (depends on Domain)
+│   ├── PaymentOrchestrator.Infrastructure/  # EF Core, Dapper, processors, background jobs (implements Application)
+│   └── PaymentOrchestrator.Api/             # ASP.NET Core host: controllers, middleware, composition root
+├── tests/
+│   ├── PaymentOrchestrator.UnitTests/       # domain and application rules, architecture tests
+│   └── PaymentOrchestrator.IntegrationTests/ # the real API through WebApplicationFactory (+ SQL Server via Testcontainers)
+├── scripts/check-in-docker.sh  # CI checks inside the .NET SDK container (D-013)
 ├── docs/
 │   ├── PRODUCT.md            # what the system does: lifecycle, routing, failover, reconciliation
 │   └── DECISIONS.md          # decision log
 ├── .agents/skills/           # agent skills shared by every tool (incremental-handoff)
 ├── .github/workflows/        # ci.yml (PR checks), ai-review.yml, release.yml (release-please)
 ├── Directory.Build.props     # settings shared by every project; version managed by release-please
+├── Directory.Packages.props  # central NuGet package versions
 └── global.json               # pinned .NET SDK
 ```
 
@@ -45,8 +53,10 @@ Run from the repository root (.NET SDK pinned in `global.json`):
 | `dotnet test`                         | Unit and integration tests (needs Docker) |
 | `dotnet format`                       | Format the code                           |
 | `dotnet format --verify-no-changes`   | Check formatting, as CI does              |
+| `dotnet run --project src/PaymentOrchestrator.Api` | Run the API (docs at `/scalar`, health at `/health`) |
+| `scripts/check-in-docker.sh`          | All CI checks inside the .NET SDK container (D-013) |
 
-**Before opening a PR**, all of these must pass: `dotnet format --verify-no-changes && dotnet build -c Release && dotnet test -c Release`.
+**Before opening a PR**, all of these must pass: `dotnet format --verify-no-changes && dotnet build -c Release && dotnet test -c Release`, or `scripts/check-in-docker.sh` where the host cannot run test binaries (D-013).
 
 ## Working in small increments (D-010)
 
