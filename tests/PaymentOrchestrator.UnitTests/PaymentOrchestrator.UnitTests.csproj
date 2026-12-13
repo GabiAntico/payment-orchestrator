@@ -18,6 +18,7 @@
     <ProjectReference Include="..\..\src\PaymentOrchestrator.Domain\PaymentOrchestrator.Domain.csproj" />
     <ProjectReference Include="..\..\src\PaymentOrchestrator.Application\PaymentOrchestrator.Application.csproj" />
     <ProjectReference Include="..\..\src\PaymentOrchestrator.Infrastructure\PaymentOrchestrator.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\PaymentOrchestrator.Api\PaymentOrchestrator.Api.csproj" />
   </ItemGroup>
 
 </Project>

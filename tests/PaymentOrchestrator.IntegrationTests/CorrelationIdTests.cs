@@ -24,7 +24,7 @@ public class CorrelationIdTests(WebApplicationFactory<Program> factory) : IClass
 
     [Theory]
     [InlineData("has spaces")]
-    [InlineData("line\\nbreak")]
+    [InlineData("back\\slash")]
     [InlineData("<script>")]
     public async Task Replaces_an_id_with_unsafe_characters(string unsafeId)
     {
