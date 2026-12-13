@@ -1,0 +1,88 @@
+# Decisions
+
+Architecture, technology and process decisions, with the reasoning behind them. Referenced across the repository as `D-XXX`. New decisions are appended; superseded ones stay, marked as such.
+
+## D-001 — Product: a payment orchestrator with reconciliation
+
+- **Status:** Accepted · 2026-12-13
+- **Decision:** the project is a small **payment orchestrator**: one API for merchants that routes each payment among several simulated processors, fails over safely and reconciles the processors' settlement files. The rules are in [`PRODUCT.md`](PRODUCT.md).
+- **Reason:** the project is a portfolio piece for fintech roles in payment processing and orchestration. Orchestration adds real engineering problems on top of a plain gateway (routing, failover without double charges, circuit breakers, reconciliation) while staying small enough to finish in a few weeks.
+- **Rejected alternatives:**
+  - A plain single-processor gateway: covers idempotency and states, but nothing distinctive.
+  - Payment links with a hosted checkout: very demoable, but more product than engineering.
+  - Booking deposits (authorize on booking, capture on attendance): a clear story, but adds a non-payment domain.
+
+## D-002 — Technology stack
+
+- **Status:** Accepted · 2026-12-13
+
+| Area              | Choice                                                                                       | Why                                                                                                           |
+| ----------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Runtime           | .NET 11, C#, `Nullable` on, warnings as errors                                                | Current release; pinned in `global.json`.                                                                     |
+| API               | ASP.NET Core Web API with controllers, all `async`, `/api/v1`, `ProblemDetails` for errors    | The most common style in enterprise .NET codebases.                                                           |
+| Architecture      | Light Clean Architecture: `Domain`, `Application`, `Infrastructure`, `Api`, `Web` + tests      | Business rules testable without a database or web host. No MediatR or AutoMapper (commercial licenses since 2025): plain services and manual mapping. |
+| Data access       | EF Core + LINQ with migrations; Dapper for read-only reports                                  | EF Core for the write model, Dapper where hand-written SQL is clearer and faster.                             |
+| Database          | SQL Server 2025 (Docker) for development, tests and CI; PostgreSQL (Neon) for the public demo | The hosting platform has no SQL Server. The provider is chosen by configuration, with one migrations set per provider. |
+| Concurrency       | Optimistic concurrency with an app-managed `Version` column                                    | Portable: `rowversion` is SQL Server only and `xmin` is PostgreSQL only.                                      |
+| Validation        | FluentValidation                                                                              |                                                                                                               |
+| Frontend          | Blazor Web App, Interactive Server, calling the API through a typed `HttpClient`              | Keeps the JWT on the server.                                                                                  |
+| API docs          | `Microsoft.AspNetCore.OpenApi` + Scalar                                                       | Swashbuckle is no longer in the template since .NET 9.                                                        |
+| Tests             | xUnit v3 + Shouldly; integration tests with `WebApplicationFactory` + Testcontainers (SQL Server) | Real database instead of the in-memory provider. FluentAssertions is commercial since v8.                     |
+| Deploy            | Docker images on Render: API and Web as two services                                         | Free tier; Render has no native .NET runtime.                                                                 |
+
+## D-003 — Branching: Git flow with release-please
+
+- **Status:** Accepted · 2026-12-13
+- **Decision:**
+  - **Long-lived branches:** `main` (released code) and `develop` (integration, the default branch).
+  - **Work branches** from `develop`, **squash-merged** back through a PR: `feature/**`, `fix/**`, `refactor/**`, `docs/**`.
+  - **Release:** PR `develop` → `main` with a **merge commit**; release-please then opens its release PR (D-006); after the release, a back-merge PR `main` → `develop` (merge commit) is opened automatically.
+  - **Hotfix:** `hotfix/**` from `main`, PR into `main` (merge commit), then the same back-merge.
+  - No direct commits to `main` or `develop`: rulesets require a PR, passing checks and resolved conversations.
+- **Reason:** shows a team workflow on a solo project. release-please's release PR replaces Git flow's `release/**` branches, which would mean two PRs per release.
+- **Bootstrap exception:** the very first commit was pushed directly to `main` and `develop`, before the rulesets existed.
+
+## D-004 — Conventional Commits
+
+- **Status:** Accepted · 2026-12-13
+- **Decision:** commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/). Because work PRs are squash-merged, the **PR title** becomes the commit on `develop`, so CI lints the PR title.
+- **Types:** `feat`, `fix`, `refactor`, `docs`, `test`, `style`, `perf`, `build`, `ci`, `chore`, `revert`.
+
+## D-005 — Continuous integration
+
+- **Status:** Accepted · 2026-12-13
+- **Decision:** GitHub Actions runs on every PR into `develop` and `main`: PR title lint, `dotnet format --verify-no-changes`, build in Release, and all tests (integration tests use Testcontainers; GitHub's Ubuntu runners have Docker). Both checks are required by the rulesets.
+- **No local git hooks for now:** CI is the gate. A pre-commit `dotnet format` hook (Husky.Net) can be added later if formatting failures become frequent.
+
+## D-006 — Releases with release-please
+
+- **Status:** Accepted · 2026-12-13
+- **Decision:** on every push to `main`, release-please opens or updates a `chore(main): release X.Y.Z` PR with the SemVer bump and `CHANGELOG.md` computed from Conventional Commits. Merging it creates the `vX.Y.Z` tag and the GitHub Release.
+- **Configuration:** release type `simple` (`version.txt`), plus `Directory.Build.props` as an extra file, so the assemblies carry the release version. `bump-minor-pre-major`: while below 1.0.0, a breaking change bumps the minor version.
+- **Rule:** never bump versions, edit `CHANGELOG.md` or create tags by hand.
+- **Token:** PRs opened with the default `GITHUB_TOKEN` do not trigger other workflows, so CI would not run on the release and back-merge PRs. A fine-grained PAT stored as `RELEASE_TOKEN` solves it; the workflow falls back to `GITHUB_TOKEN` without it.
+
+## D-007 — AI review of pull requests
+
+- **Status:** Accepted · 2026-12-13
+- **Decision:** every PR is reviewed by Claude (`anthropics/claude-code-action`), posting as the owner's GitHub App **`gabrielantico-reviewer`**, the same setup as the owner's portfolio repository.
+- **How it works** (`.github/workflows/ai-review.yml`): runs when a PR is opened, reopened or marked ready for review; the `ai-review` label requests a new review. It skips drafts, forks, release-please PRs and back-merges. It can only read the repository and comment.
+- **Rules:** the review is advisory, not a required check (an expired token never blocks merging). Its comments are conversations that must be resolved, and each one gets a reply before it is resolved: `Fixed in <sha>`, or why the code stays as is.
+- **Configuration:** variable `REVIEW_APP_CLIENT_ID`; secrets `REVIEW_APP_PRIVATE_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`. The App must be installed on this repository.
+
+## D-008 — English everywhere
+
+- **Status:** Accepted · 2026-12-13
+- **Decision:** code, comments, commits, branches, PRs, issues and documentation are written in English.
+
+## D-009 — Public repository, no secrets
+
+- **Status:** Accepted · 2026-12-13
+- **Decision:** the repository is public on the owner's personal account (`GabiAntico`), because the code is part of the portfolio. Commits use the GitHub noreply email.
+- **Consequences:** never commit secrets. Local secrets live in .NET User Secrets; deployed ones in environment variables; CI ones in GitHub Secrets.
+
+## D-010 — Small PRs in verified increments, with a handoff on GitHub
+
+- **Status:** Accepted · 2026-12-13
+- **Decision:** work is split into small PRs with one purpose each, following [`.agents/skills/incremental-handoff/SKILL.md`](../.agents/skills/incremental-handoff/SKILL.md). The plan lives in a GitHub issue labelled `plan`; the state of each PR in a `<!-- handoff -->` comment on it.
+- **Reason:** small PRs are easy to review and explain, and any agent or person can resume the work after an interruption.

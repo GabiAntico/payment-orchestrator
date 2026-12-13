@@ -1,0 +1,98 @@
+name: AI review
+
+# Claude reviews each pull request and posts its findings as the
+# `gabrielantico-reviewer` GitHub App (D-007). The review is advisory: it is not a
+# required check, but its inline comments must be resolved before merging.
+# To request a new review after pushing changes, add the `ai-review` label.
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    name: Claude review
+    # Skip drafts, PRs from forks (no access to secrets), release-please PRs,
+    # back-merges from main, and labels other than `ai-review`.
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !startsWith(github.event.pull_request.head.ref, 'release-please--') &&
+      github.event.pull_request.head.ref != 'main' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ai-review')
+    # Job-level, so skipped runs (e.g. unrelated labels) never cancel a running review.
+    concurrency:
+      group: ai-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Generate reviewer app token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.REVIEW_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
+
+      - name: Review with Claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ steps.app-token.outputs.token }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            You are the code reviewer of this repository: a payment orchestrator built
+            with .NET, ASP.NET Core, EF Core and Blazor. Review only the changes
+            introduced by this pull request (`gh pr diff`). Read the surrounding code
+            when you need context. The repository conventions are in AGENTS.md, the
+            product rules in docs/PRODUCT.md and the reasoning behind decisions in
+            docs/DECISIONS.md.
+
+            Report only findings that matter:
+            - Bugs and incorrect behavior: logic errors, unhandled edge cases, wrong
+              async usage (blocking calls, missing awaits, missing CancellationToken).
+            - Payment correctness: money handled as anything other than minor units
+              (long) plus an ISO 4217 currency, invalid payment state transitions,
+              broken idempotency, anything that could charge a customer twice, refunds
+              above the captured amount, missing tenant (merchant) filtering.
+            - Data access problems: missing migrations, N+1 queries, tracking misuse,
+              broken optimistic concurrency, SQL built by string concatenation.
+            - Security problems: leaked secrets, card data or API keys in logs or
+              responses, missing authorization, unsafe workflow triggers or permissions,
+              injection.
+            - Violations of the rules in AGENTS.md.
+            - New logic without tests.
+
+            Do not comment on formatting (`dotnet format` runs in CI), on personal style
+            preferences, or on code that is fine. No praise.
+
+            Before commenting, read the existing review comments
+            (`gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments`)
+            and do not repeat findings that were already reported.
+
+            Post each finding as an inline comment on the relevant line with
+            `mcp__github_inline_comment__create_inline_comment`: the problem, why it
+            matters, and a concrete fix (a suggestion block when the fix is small).
+
+            Finish with exactly one summary comment (`gh pr comment`): a one-line
+            verdict followed by the findings grouped by severity, or a single sentence
+            if there are none. Write everything in English.
+          claude_args: |
+            --permission-mode default
+            --allowedTools "Read,Grep,Glob,mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments:*)"
+
+      - name: Remove the re-review label
+        if: always() && github.event.action == 'labeled'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label ai-review

@@ -1,0 +1,130 @@
+# Product: Payment Orchestrator
+
+What the system does and the business rules it must respect. The reasoning behind each technical choice lives in [`DECISIONS.md`](DECISIONS.md).
+
+## The problem
+
+A merchant that sells online usually integrates one payment processor. That has three costs:
+
+- **Outages are lost sales.** When the processor is down, every payment fails.
+- **Price.** Processors charge different fees, and the cheapest one is not always the most reliable.
+- **Integration effort.** Integrating a second processor means a second API, a second set of states and a second settlement file to reconcile.
+
+A **payment orchestrator** solves this: the merchant integrates one API once, and the orchestrator decides which processor handles each payment, fails over when a processor is down, and reconciles what every processor says it settled.
+
+## Actors
+
+| Actor                     | How it interacts                                                                                     |
+| ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| **Merchant (API client)** | Calls the REST API with its API key: creates, captures, voids and refunds payments. Receives webhooks. |
+| **Merchant (panel user)** | Signs in to the Blazor panel (JWT): payments, routing rules, processor metrics, reconciliation.       |
+| **Processors**            | Simulated (see below). They authorize, capture, void and refund, and publish a daily settlement file. |
+
+Customers never talk to the orchestrator directly: the merchant sends a **payment method token**, never a card number.
+
+## Simulated processors
+
+Real processors are out of scope, so the orchestrator talks to simulated ones behind an `IPaymentProcessor` interface. Each has a different personality, so routing decisions matter:
+
+| Processor   | Currencies | Fee           | Behavior                                                         |
+| ----------- | ---------- | ------------- | ---------------------------------------------------------------- |
+| **Alpha**   | ARS, USD   | 1.9 %         | Cheapest, but unreliable: is unavailable or times out now and then. |
+| **Bravo**   | ARS, USD   | 2.9 % + fixed | Expensive and reliable.                                          |
+| **Charlie** | USD only   | 2.4 %         | Mid price, only for USD.                                         |
+
+Outcomes are deterministic for a given test token (for example `tok_approved`, `tok_declined_insufficient_funds`, `tok_processor_timeout`), so tests and demos are repeatable. Failure rates can be configured to show failover live.
+
+## Money
+
+- Amounts are **minor units** (`long`, cents) plus an **ISO 4217** currency code. Never `double` or `float`.
+- Supported currencies: `ARS` and `USD`.
+- Every operation on an amount checks the currency: adding ARS to USD is an error, not a conversion.
+
+## Payment lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending
+    Pending --> Authorized
+    Pending --> Declined
+    Pending --> Failed: no processor available
+    Pending --> Unknown: ambiguous processor response
+    Unknown --> Authorized: resolved by status query or reconciliation
+    Unknown --> Declined: resolved by status query or reconciliation
+    Unknown --> Failed: the processor confirms it never processed it
+    Authorized --> Captured
+    Authorized --> Voided
+    Authorized --> Expired: not captured in 7 days
+    Captured --> PartiallyRefunded
+    Captured --> Refunded
+    PartiallyRefunded --> Refunded
+```
+
+- The state machine lives in the domain. An invalid transition fails with a clear error and changes nothing.
+- **Capture is total** (partial capture is out of scope). **Refunds can be partial**, and the sum of refunds can never exceed the captured amount.
+- An authorization that is not captured within **7 days** expires.
+
+## Idempotency
+
+`POST /api/v1/payments` requires an `Idempotency-Key` header:
+
+- Same merchant, same key, same body → the original response is returned and nothing is charged again.
+- Same merchant, same key, different body → `422 Unprocessable Entity`.
+- A request with the same key that is still being processed → `409 Conflict`.
+
+The orchestrator also sends its own **attempt id** to the processor as the processor's idempotency key, so retries toward a processor can never charge twice either.
+
+## Routing
+
+Each payment is routed by the merchant's **routing rules**, evaluated in order. A rule has conditions (currency, amount range) and an ordered list of processors. Without a matching rule, the default is: processors that support the currency, cheapest first.
+
+A **circuit breaker** per processor skips a processor that keeps failing, for a short cool-down, instead of making every payment wait for it to time out.
+
+## Failover: never charge twice
+
+Every call to a processor is recorded as a **payment attempt** (processor, outcome, latency). What happens after a failed attempt depends on whether the processor could have charged the customer:
+
+| Processor response                                   | Could it have charged? | What the orchestrator does                                                    |
+| ---------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------- |
+| Approved                                             | Yes                    | Payment → `Authorized`.                                                       |
+| Declined (insufficient funds, card blocked…)         | No                     | Payment → `Declined`. **No failover**: it is the issuer's decision, not an outage. |
+| Unavailable before processing (connection refused, explicit "unavailable") | No                     | **Fail over** to the next processor in the route.                             |
+| Timeout, or error after the request was accepted     | **Unknown**            | Payment → `Unknown`. **No failover**. Resolved later by a status query or by reconciliation. |
+| Every processor in the route unavailable             | No                     | Payment → `Failed`.                                                           |
+
+Failing over after a timeout is the classic double-charge bug: the first processor may have approved the payment even though its answer never arrived.
+
+## Webhooks
+
+Every state change writes an event to an **outbox** table in the same database transaction as the change. A background service delivers the events to the merchant's webhook URL:
+
+- Signed with **HMAC-SHA256** using the merchant's webhook secret, in a header with a timestamp (to reject replays).
+- Retried with **exponential backoff**; after the last attempt the event is marked as dead and visible in the panel.
+
+## Reconciliation
+
+Every simulated processor publishes a daily **settlement file** (CSV): processor reference, attempt id, amount, currency, fee and status. A reconciliation job compares each file with the orchestrator's records and reports discrepancies:
+
+| Discrepancy                  | Meaning                                                              |
+| ---------------------------- | -------------------------------------------------------------------- |
+| Missing in our records       | The processor settled something the orchestrator does not know about. |
+| Missing in settlement        | The orchestrator captured a payment the processor did not settle.     |
+| Amount or currency mismatch  | Both sides know the payment, with different amounts.                 |
+| Fee mismatch                 | The processor charged a different fee than its agreed rate.          |
+| Status mismatch              | For example, refunded on one side and captured on the other.         |
+
+Reconciliation also resolves payments left in `Unknown`. The simulator injects a few discrepancies on purpose, so the demo has something to find.
+
+## Multi-merchant
+
+Every merchant sees only its own payments, rules, webhooks and reconciliation results. Every query filters by merchant.
+
+## Security and compliance
+
+- **No card data, ever.** Payments carry a test payment method token. A real system would need PCI DSS compliance to store or transmit card numbers; this project stays out of that scope on purpose.
+- **API keys** are random, high-entropy strings shown once; only their hash is stored.
+- **JWT** for the panel. Rate limiting on the public API. Secrets come from environment variables or User Secrets, never from the repository.
+
+## Out of scope
+
+Real cards and real processors, partial captures, currency conversion, 3-D Secure, chargebacks and disputes, microservices, Kubernetes, Azure, Blazor WebAssembly.

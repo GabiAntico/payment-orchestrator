@@ -1,0 +1,48 @@
+# Releases with release-please (D-006).
+# 1. On every push to main, release-please opens or updates a "chore(main): release X.Y.Z" PR
+#    with the version bump and CHANGELOG computed from Conventional Commits.
+# 2. Merging that PR creates the vX.Y.Z tag and the GitHub Release.
+# 3. After a release, a back-merge PR main → develop is opened (merge it with a merge commit).
+#
+# RELEASE_TOKEN (fine-grained PAT) is needed so CI runs on the PRs these jobs open:
+# PRs opened with the default GITHUB_TOKEN do not trigger other workflows.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: release
+        with:
+          token: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  back-merge:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open back-merge PR main → develop
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          gh pr create \
+            --repo "$GITHUB_REPOSITORY" \
+            --base develop \
+            --head main \
+            --title "chore: back-merge $TAG into develop" \
+            --body "Brings the $TAG release commit back into \`develop\`. **Merge with a merge commit, never squash** (D-003)."
