@@ -18,6 +18,7 @@ A small **payment orchestrator** written in .NET: merchants integrate one API, a
 7. **Never bump versions, edit `CHANGELOG.md` or create tags by hand**: release-please owns them (D-006).
 8. **Use the owner's personal GitHub identity** (`GabiAntico`, noreply email). Check `git config user.email` and `gh auth status` before committing or using `gh`.
 9. **Record new architecture or technology decisions** in `docs/DECISIONS.md`, and product rule changes in `docs/PRODUCT.md`, in the same PR.
+10. **Every model change ships with a migration for every database provider**, created with `scripts/add-migration.sh` (D-014). Never edit an applied migration; add a new one.
 
 ## Repository layout
 
@@ -31,12 +32,15 @@ A small **payment orchestrator** written in .NET: merchants integrate one API, a
 ├── tests/
 │   ├── PaymentOrchestrator.UnitTests/       # domain and application rules, architecture tests
 │   └── PaymentOrchestrator.IntegrationTests/ # the real API through WebApplicationFactory (+ SQL Server via Testcontainers)
-├── scripts/check-in-docker.sh  # CI checks inside the .NET SDK container (D-013)
+├── scripts/
+│   ├── check-in-docker.sh    # CI checks inside the .NET SDK container (D-013)
+│   └── add-migration.sh      # adds an EF Core migration for every provider (D-014)
 ├── docs/
 │   ├── PRODUCT.md            # what the system does: lifecycle, routing, failover, reconciliation
 │   └── DECISIONS.md          # decision log
 ├── .agents/skills/           # agent skills shared by every tool (incremental-handoff)
 ├── .github/workflows/        # ci.yml (PR checks), ai-review.yml, release.yml (release-please)
+├── .config/dotnet-tools.json # local .NET tools (dotnet-ef)
 ├── Directory.Build.props     # settings shared by every project; version managed by release-please
 ├── Directory.Packages.props  # central NuGet package versions
 └── global.json               # pinned .NET SDK
@@ -53,8 +57,14 @@ Run from the repository root (.NET SDK pinned in `global.json`):
 | `dotnet test`                         | Unit and integration tests (needs Docker) |
 | `dotnet format`                       | Format the code                           |
 | `dotnet format --verify-no-changes`   | Check formatting, as CI does              |
-| `dotnet run --project src/PaymentOrchestrator.Api` | Run the API (docs at `/scalar`, health at `/health`) |
+| `dotnet run --project src/PaymentOrchestrator.Api` | Run the API (docs at `/scalar`, health at `/health` and `/health/ready`); needs a connection string, see below |
 | `scripts/check-in-docker.sh`          | All CI checks inside the .NET SDK container (D-013) |
+| `scripts/add-migration.sh <Name>`     | Add a migration (PascalCase name) for SQL Server and PostgreSQL (D-014) |
+
+The API reads its database settings at startup and fails fast if they are missing:
+
+- `Database:Provider`: `SqlServer` (default, in `appsettings.json`) or `Postgres`.
+- `ConnectionStrings:PaymentOrchestrator`: never in `appsettings*.json`. Locally, in User Secrets: `dotnet user-secrets set ConnectionStrings:PaymentOrchestrator "<connection string>" --project src/PaymentOrchestrator.Api`; deployed, in the `ConnectionStrings__PaymentOrchestrator` environment variable.
 
 **Before opening a PR**, all of these must pass: `dotnet format --verify-no-changes && dotnet build -c Release && dotnet test -c Release`, or `scripts/check-in-docker.sh` where the host cannot run test binaries (D-013).
 

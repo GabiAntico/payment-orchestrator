@@ -1,17 +1,16 @@
 using System.Net;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Shouldly;
 
 namespace PaymentOrchestrator.IntegrationTests;
 
-public class HealthCheckTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+public class HealthCheckTests(ApiFactory factory)
 {
-    [Fact]
-    public async Task Health_endpoint_reports_healthy()
+    [Theory]
+    [InlineData("/health")]
+    [InlineData("/health/ready")]
+    public async Task Health_endpoints_report_healthy(string path)
     {
-        var client = factory.CreateClient();
-
-        var response = await client.GetAsync("/health", TestContext.Current.CancellationToken);
+        var response = await factory.CreateClient().GetAsync(path, TestContext.Current.CancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldBe("Healthy");
