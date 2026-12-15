@@ -40,3 +40,5 @@ jobs:
       - run: dotnet build --no-restore --configuration Release
       # Integration tests start SQL Server with Testcontainers: ubuntu runners ship with Docker.
       - run: dotnet test --no-build --configuration Release
+      # The image used by Docker Compose and the deploy must keep building (D-015).
+      - run: docker build --file src/PaymentOrchestrator.Api/Dockerfile --tag payment-orchestrator-api:ci .

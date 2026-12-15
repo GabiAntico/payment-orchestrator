@@ -123,3 +123,13 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Rejected alternatives:**
   - One migrations project per provider: the same result with two more projects.
   - The EF Core in-memory provider or SQLite for tests: they accept queries and constraints that SQL Server rejects, so tests would pass on code that fails in production.
+
+## D-015 — Local environment with Docker Compose
+
+- **Status:** Accepted · 2026-12-14
+- **Decision:**
+  - `compose.yaml` runs SQL Server 2025 and the API in containers: `docker compose up --build`. The SA password comes from a git-ignored `.env` (template: `.env.example`); compose refuses to start without it.
+  - The API image (`src/PaymentOrchestrator.Api/Dockerfile`) is multi-stage: restore in its own layer for caching, publish with the SDK, run on the smaller ASP.NET Core runtime image as the non-root `app` user. CI builds it on every PR so it cannot silently break; the deploy will reuse it.
+  - **Migrations on startup**, behind `Database:MigrateOnStartup` (off by default): Docker Compose, the integration tests and the demo turn it on. EF Core locks the database while migrating, so instances starting together do not apply a migration twice.
+- **Reason:** the owner's machine cannot run freshly built binaries (D-013), and anyone evaluating the project should be able to run it with one command and only Docker installed.
+- **Trade-off:** in a production system with several instances and strict change control, migrations would run as a separate deployment step (an EF Core migration bundle or a reviewed SQL script), not inside the application.

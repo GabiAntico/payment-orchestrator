@@ -41,6 +41,7 @@ A small **payment orchestrator** written in .NET: merchants integrate one API, a
 ├── .agents/skills/           # agent skills shared by every tool (incremental-handoff)
 ├── .github/workflows/        # ci.yml (PR checks), ai-review.yml, release.yml (release-please)
 ├── .config/dotnet-tools.json # local .NET tools (dotnet-ef)
+├── compose.yaml              # local environment: SQL Server + API (D-015); secrets in .env (see .env.example)
 ├── Directory.Build.props     # settings shared by every project; version managed by release-please
 ├── Directory.Packages.props  # central NuGet package versions
 └── global.json               # pinned .NET SDK
@@ -60,10 +61,13 @@ Run from the repository root (.NET SDK pinned in `global.json`):
 | `dotnet run --project src/PaymentOrchestrator.Api` | Run the API (docs at `/scalar`, health at `/health` and `/health/ready`); needs a connection string, see below |
 | `scripts/check-in-docker.sh`          | All CI checks inside the .NET SDK container (D-013) |
 | `scripts/add-migration.sh <Name>`     | Add a migration (PascalCase name) for SQL Server and PostgreSQL (D-014) |
+| `docker compose up --build`           | Run SQL Server and the API in containers, at `http://localhost:8080` (D-015); needs `.env` |
+| `docker compose down`                 | Stop them (`-v` also deletes the database volume) |
 
 The API reads its database settings at startup and fails fast if they are missing:
 
 - `Database:Provider`: `SqlServer` (default, in `appsettings.json`) or `Postgres`.
+- `Database:MigrateOnStartup`: `true` applies pending migrations at startup (off by default; on in Docker Compose and tests).
 - `ConnectionStrings:PaymentOrchestrator`: never in `appsettings*.json`. Locally, in User Secrets: `dotnet user-secrets set ConnectionStrings:PaymentOrchestrator "<connection string>" --project src/PaymentOrchestrator.Api`; deployed, in the `ConnectionStrings__PaymentOrchestrator` environment variable.
 
 **Before opening a PR**, all of these must pass: `dotnet format --verify-no-changes && dotnet build -c Release && dotnet test -c Release`, or `scripts/check-in-docker.sh` where the host cannot run test binaries (D-013).
