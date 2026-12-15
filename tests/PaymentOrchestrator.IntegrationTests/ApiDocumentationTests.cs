@@ -1,10 +1,9 @@
 using System.Net;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Shouldly;
 
 namespace PaymentOrchestrator.IntegrationTests;
 
-public class ApiDocumentationTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+public class ApiDocumentationTests(ApiFactory factory)
 {
     [Theory]
     [InlineData("/openapi/v1.json")]

@@ -1,10 +1,9 @@
-using Microsoft.AspNetCore.Mvc.Testing;
 using PaymentOrchestrator.Api.Middleware;
 using Shouldly;
 
 namespace PaymentOrchestrator.IntegrationTests;
 
-public class CorrelationIdTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+public class CorrelationIdTests(ApiFactory factory)
 {
     [Fact]
     public async Task Generates_an_id_when_the_caller_sends_none()

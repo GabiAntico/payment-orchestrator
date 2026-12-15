@@ -1,11 +1,20 @@
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using PaymentOrchestrator.Api.Middleware;
+using PaymentOrchestrator.Infrastructure;
+using PaymentOrchestrator.Infrastructure.Persistence;
 using Scalar.AspNetCore;
+
+const string ReadinessTag = "ready";
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
-builder.Services.AddHealthChecks();
+builder.Services.AddInfrastructure(builder.Configuration);
+
+// Readiness checks the dependencies needed to serve requests; liveness checks nothing (D-014).
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<PaymentOrchestratorDbContext>("database", tags: [ReadinessTag]);
 
 // Every error response uses the RFC 9457 "problem details" format, with the correlation id
 // so the caller can quote it when reporting the problem.
@@ -33,7 +42,10 @@ app.UseStatusCodePages();
 app.MapOpenApi();
 app.MapScalarApiReference();
 
-app.MapHealthChecks("/health");
+// Liveness: the process answers. A database outage must not make the platform restart the API.
+app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
+// Readiness: the API can serve requests (the database answers).
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadinessTag) });
 app.MapControllers();
 
 app.Run();

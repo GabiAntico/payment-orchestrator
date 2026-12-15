@@ -1,13 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Testing;
 using PaymentOrchestrator.Api.Middleware;
 using Shouldly;
 
 namespace PaymentOrchestrator.IntegrationTests;
 
-public class ProblemDetailsTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+public class ProblemDetailsTests(ApiFactory factory)
 {
     [Fact]
     public async Task Unknown_route_returns_problem_details_with_the_correlation_id()
