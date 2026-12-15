@@ -6,6 +6,20 @@ Merchants integrate one API. Each payment is routed among several (simulated) pa
 
 > **Status:** work in progress. See [`docs/PRODUCT.md`](docs/PRODUCT.md) for the business rules and [`docs/DECISIONS.md`](docs/DECISIONS.md) for the design decisions.
 
+## Run it locally
+
+Requires only [Docker](https://docs.docker.com/get-docker/).
+
+```bash
+cp .env.example .env          # then set MSSQL_SA_PASSWORD
+docker compose up --build
+```
+
+- API reference (try the endpoints from the browser): http://localhost:8080/scalar
+- Health: http://localhost:8080/health (liveness) and http://localhost:8080/health/ready (readiness: the database answers)
+
+`docker compose down` stops everything; add `-v` to delete the database as well.
+
 ## License
 
 [MIT](LICENSE)

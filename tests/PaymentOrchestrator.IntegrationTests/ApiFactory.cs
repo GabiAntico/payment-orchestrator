@@ -1,8 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using PaymentOrchestrator.Infrastructure;
 using PaymentOrchestrator.Infrastructure.Persistence;
 using Testcontainers.MsSql;
@@ -27,9 +25,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await database.StartAsync(TestContext.Current.CancellationToken);
 
-        await using var scope = Services.CreateAsyncScope();
-        var context = scope.ServiceProvider.GetRequiredService<PaymentOrchestratorDbContext>();
-        await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
+        // Starts the host now, so the migrations run once here and not inside the first test.
+        _ = Services;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -42,6 +39,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         builder.UseSetting($"ConnectionStrings:{DependencyInjection.ConnectionStringName}", connectionString);
         builder.UseSetting(DependencyInjection.ProviderKey, nameof(DatabaseProvider.SqlServer));
+        builder.UseSetting(DependencyInjection.MigrateOnStartupKey, "true");
     }
 
     public override async ValueTask DisposeAsync()
