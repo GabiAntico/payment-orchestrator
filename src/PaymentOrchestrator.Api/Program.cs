@@ -29,6 +29,12 @@ builder.Services.AddProblemDetails(options =>
 
 var app = builder.Build();
 
+// Off by default. Docker Compose, the tests and the demo turn it on (D-015).
+if (app.Configuration.GetValue<bool>(DependencyInjection.MigrateOnStartupKey))
+{
+    await app.Services.MigrateDatabaseAsync();
+}
+
 // First, so every later middleware, log entry and error response can use the id.
 app.UseMiddleware<CorrelationIdMiddleware>();
 
@@ -48,4 +54,4 @@ app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false }
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadinessTag) });
 app.MapControllers();
 
-app.Run();
+await app.RunAsync();

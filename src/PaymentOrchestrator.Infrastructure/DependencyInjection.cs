@@ -11,6 +11,18 @@ public static class DependencyInjection
 {
     public const string ConnectionStringName = "PaymentOrchestrator";
     public const string ProviderKey = "Database:Provider";
+    public const string MigrateOnStartupKey = "Database:MigrateOnStartup";
+
+    /// <summary>
+    /// Applies the pending migrations. EF Core locks the database first, so several instances
+    /// starting at the same time do not apply a migration twice.
+    /// </summary>
+    public static async Task MigrateDatabaseAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<PaymentOrchestratorDbContext>();
+        await context.Database.MigrateAsync(cancellationToken);
+    }
 
     /// <summary>
     /// Registers the infrastructure services. Fails at startup, not on the first request, when the
