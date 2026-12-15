@@ -100,7 +100,7 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Errors** use RFC 9457 problem details (`application/problem+json`) for every error response: unhandled exceptions (no internal details leaked) and empty error responses such as 404 or 405.
   - **Correlation id:** every request gets an `X-Correlation-Id`, taken from the caller when it is valid (at most 64 characters: letters, digits, `-`, `_`, `.`) or generated. It is returned in the response header, added to every log entry as a logging scope and included in problem details as `correlationId`. The caller's value is validated because it ends up in logs.
   - **Logs:** structured JSON on the console outside Development (hosting platforms collect stdout), with scopes, so the correlation id is a field of every entry. Readable single-line logs in Development.
-  - **Health:** `GET /health`, used by the hosting platform to know whether the service is alive.
+  - **Health:** `GET /health`, used by the hosting platform to know whether the service is alive. Split into liveness and readiness in D-014.
 
 ## D-013 — Test runner and local checks
 
@@ -109,3 +109,17 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - Tests use xUnit v3 on **Microsoft.Testing.Platform** (`global.json` → `test.runner`), the runner `dotnet test` uses natively since .NET 10.
   - Two test projects: `UnitTests` (domain and application rules, plus architecture tests that enforce the layer dependency rule) and `IntegrationTests` (the real API host through `WebApplicationFactory`).
   - `scripts/check-in-docker.sh` runs the CI checks inside the official .NET SDK container. The owner's machine enforces Windows Smart App Control, which blocks freshly built unsigned binaries such as test hosts, so tests run in Linux containers locally, as in CI.
+
+## D-014 — Persistence: one model, one migrations set per provider
+
+- **Status:** Accepted · 2026-12-14
+- **Decision:**
+  - **One EF Core model** in the abstract `PaymentOrchestratorDbContext`, which the rest of the code depends on. Two empty subclasses, `SqlServerDbContext` and `PostgresDbContext`, exist only so that each provider keeps its own migrations and model snapshot (`Persistence/<Provider>/Migrations`). `Database:Provider` decides which subclass is registered behind the base type.
+  - **Every model change ships with a migration for both providers**, added together with `scripts/add-migration.sh <Name>` (the dotnet-ef tool, pinned in `.config/dotnet-tools.json`, run in the .NET SDK container). A unit test fails when either provider's migrations do not match the model.
+  - **Fail fast:** a missing connection string or an unknown provider stops the API at startup, with an error that never includes the connection string.
+  - **Health:** `GET /health` is liveness and checks nothing (the process answers); `GET /health/ready` is readiness and checks the database. A database outage makes the API not ready, but must not make the hosting platform restart it in a loop.
+  - **Integration tests** run against SQL Server 2025 started with Testcontainers: one container for the whole test assembly (an xUnit v3 assembly fixture), with the schema created by the migrations, as in a deployment. `scripts/check-in-docker.sh` passes the host's Docker socket to the SDK container for this.
+- **Reason:** SQL Server is the target engine and PostgreSQL the free hosting option (D-002). Migrations generate provider-specific SQL, so one set cannot serve both; two context types is one of the two approaches the EF Core documentation describes, and it keeps a single model with no extra projects.
+- **Rejected alternatives:**
+  - One migrations project per provider: the same result with two more projects.
+  - The EF Core in-memory provider or SQLite for tests: they accept queries and constraints that SQL Server rejects, so tests would pass on code that fails in production.
