@@ -14,6 +14,8 @@ public sealed class Payment
 
     public const int MaxPaymentMethodTokenLength = 64;
 
+    public const int MaxStatusReasonLength = 100;
+
     // The whole state machine in one table: from each status, the statuses it can move to.
     // Statuses missing from the table are final.
     private static readonly FrozenDictionary<PaymentStatus, PaymentStatus[]> AllowedTransitions =
@@ -27,6 +29,9 @@ public sealed class Payment
         }.ToFrozenDictionary();
 
     private readonly List<PaymentRefund> refunds = [];
+
+    // For EF Core, which creates the object and then sets its properties.
+    private Payment() => PaymentMethodToken = string.Empty;
 
     private Payment(Guid id, Guid merchantId, Money amount, string paymentMethodToken, DateTimeOffset now)
     {
@@ -175,6 +180,11 @@ public sealed class Payment
     private void TransitionWithReason(PaymentStatus to, string reason, DateTimeOffset now)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (reason.Length > MaxStatusReasonLength)
+        {
+            throw new ArgumentException($"The reason cannot be longer than {MaxStatusReasonLength} characters.", nameof(reason));
+        }
+
         TransitionTo(to, now);
         StatusReason = reason;
     }

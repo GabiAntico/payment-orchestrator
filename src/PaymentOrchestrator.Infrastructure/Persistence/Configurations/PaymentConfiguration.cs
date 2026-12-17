@@ -1,0 +1,53 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using PaymentOrchestrator.Domain.Common;
+using PaymentOrchestrator.Domain.Merchants;
+using PaymentOrchestrator.Domain.Payments;
+
+namespace PaymentOrchestrator.Infrastructure.Persistence.Configurations;
+
+internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
+{
+    // The longest status name, PartiallyRefunded, has 17 characters.
+    private const int StatusMaxLength = 20;
+
+    public void Configure(EntityTypeBuilder<Payment> builder)
+    {
+        builder.ToTable("Payments");
+
+        builder.HasKey(payment => payment.Id);
+        builder.Property(payment => payment.Id).ValueGeneratedNever();
+
+        // Merchants are never deleted, so nothing cascades. Every query filters by merchant: the
+        // foreign key's index serves them.
+        builder.HasOne<Merchant>().WithMany().HasForeignKey(payment => payment.MerchantId).OnDelete(DeleteBehavior.Restrict);
+
+        // Money is a complex type: its amount and currency are columns of the payment's own row.
+        builder.ComplexProperty(payment => payment.Amount, money => MapMoney(money, "Amount", "Currency"));
+        builder.ComplexProperty(payment => payment.RefundedAmount, money => MapMoney(money, "RefundedAmount", "RefundedCurrency"));
+
+        builder.Property(payment => payment.PaymentMethodToken)
+            .HasMaxLength(Payment.MaxPaymentMethodTokenLength)
+            .IsUnicode(false);
+
+        // Stored by name: readable in SQL, and reordering the enum cannot change stored data.
+        builder.Property(payment => payment.Status)
+            .HasConversion<string>()
+            .HasMaxLength(StatusMaxLength)
+            .IsUnicode(false);
+
+        builder.Property(payment => payment.StatusReason)
+            .HasMaxLength(Payment.MaxStatusReasonLength)
+            .IsUnicode(false);
+
+        // Refunds are mapped with the refund endpoints (plan PR 8).
+        builder.Ignore(payment => payment.Refunds);
+    }
+
+    // The currency is stored as its ISO 4217 numeric code, the enum's value (D-018).
+    private static void MapMoney(ComplexPropertyBuilder<Money> money, string amountColumn, string currencyColumn)
+    {
+        money.Property(value => value.Amount).HasColumnName(amountColumn);
+        money.Property(value => value.Currency).HasColumnName(currencyColumn);
+    }
+}

@@ -1,0 +1,74 @@
+using PaymentOrchestrator.Domain.Payments;
+using Shouldly;
+
+namespace PaymentOrchestrator.UnitTests.Domain.Payments;
+
+public class IdempotencyRecordTests
+{
+    private const string RequestHash = "a1b2";
+    private static readonly DateTimeOffset Now = new(2026, 12, 17, 12, 0, 0, TimeSpan.Zero);
+
+    private static IdempotencyRecord Start(string key = "order-1001") =>
+        IdempotencyRecord.Start(Guid.CreateVersion7(), key, RequestHash, Guid.CreateVersion7(), Now);
+
+    [Fact]
+    public void A_new_key_is_in_use_until_its_request_completes()
+    {
+        var record = Start();
+
+        record.Check(RequestHash).ShouldBe(IdempotencyCheck.InProgress);
+        record.CompletedAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Once_completed_the_same_request_is_replayed()
+    {
+        var record = Start();
+
+        record.Complete(Now.AddSeconds(1));
+
+        record.Check(RequestHash).ShouldBe(IdempotencyCheck.Replay);
+        record.CompletedAt.ShouldBe(Now.AddSeconds(1));
+    }
+
+    [Fact]
+    public void A_different_request_with_the_same_key_is_rejected_whether_completed_or_not()
+    {
+        var record = Start();
+        record.Check("c3d4").ShouldBe(IdempotencyCheck.DifferentRequest);
+
+        record.Complete(Now);
+
+        record.Check("c3d4").ShouldBe(IdempotencyCheck.DifferentRequest);
+        record.Check(RequestHash.ToUpperInvariant()).ShouldBe(IdempotencyCheck.DifferentRequest);
+    }
+
+    [Fact]
+    public void A_key_completes_only_once()
+    {
+        var record = Start();
+        record.Complete(Now);
+
+        Should.Throw<InvalidOperationException>(() => record.Complete(Now));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void A_key_cannot_be_blank(string key) =>
+        Should.Throw<ArgumentException>(() => Start(key));
+
+    [Fact]
+    public void A_key_cannot_be_longer_than_255_characters()
+    {
+        Start(new string('k', IdempotencyRecord.MaxKeyLength)).Key.Length.ShouldBe(255);
+        Should.Throw<ArgumentException>(() => Start(new string('k', IdempotencyRecord.MaxKeyLength + 1)));
+    }
+
+    [Fact]
+    public void A_key_belongs_to_a_merchant_and_a_payment()
+    {
+        Should.Throw<ArgumentException>(() => IdempotencyRecord.Start(Guid.Empty, "order-1001", RequestHash, Guid.CreateVersion7(), Now));
+        Should.Throw<ArgumentException>(() => IdempotencyRecord.Start(Guid.CreateVersion7(), "order-1001", RequestHash, Guid.Empty, Now));
+    }
+}
