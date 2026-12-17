@@ -122,19 +122,22 @@ public sealed class PaymentService(
         }
     }
 
+    // The reason comes from the processor: it must never break the save of an answer that may be a charge.
+    private static string DeclineReason(string? reason) =>
+        string.IsNullOrWhiteSpace(reason) ? DeclinedWithoutReason
+        : reason.Length > Payment.MaxStatusReasonLength ? reason[..Payment.MaxStatusReasonLength]
+        : reason;
+
     // The failover rules of docs/PRODUCT.md, for a route of a single processor.
     private static void Apply(AuthorizationResult? result, Payment payment, DateTimeOffset now)
     {
         switch (result?.Outcome)
         {
-            case null:
-                payment.MarkUnknown(ProcessorError, now);
-                break;
             case AuthorizationOutcome.Approved:
                 payment.Authorize(now);
                 break;
             case AuthorizationOutcome.Declined:
-                payment.Decline(result!.Reason ?? DeclinedWithoutReason, now);
+                payment.Decline(DeclineReason(result!.Reason), now);
                 break;
             case AuthorizationOutcome.Unavailable:
                 // Nothing was charged. With one processor there is nothing to fail over to (plan PR 10).
@@ -145,7 +148,9 @@ public sealed class PaymentService(
                 payment.MarkUnknown(ProcessorTimeout, now);
                 break;
             default:
-                throw new InvalidOperationException($"Unexpected authorization outcome '{result?.Outcome}'.");
+                // No answer, or one this code does not understand: the processor may have charged.
+                payment.MarkUnknown(ProcessorError, now);
+                break;
         }
     }
 }
