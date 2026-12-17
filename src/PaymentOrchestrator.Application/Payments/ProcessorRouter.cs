@@ -24,6 +24,14 @@ public sealed partial class ProcessorRouter
                     $"The processor name '{processor.Profile.Name}' is invalid: 1 to {Payment.MaxProcessorLength} lowercase letters, digits or hyphens.",
                     nameof(processors));
             }
+
+            if (processor.Profile.FeeBasisPoints is < 0 or > ProcessorProfile.MaxFeeBasisPoints
+                || processor.Profile.FixedFees.Values.Any(fee => fee < 0))
+            {
+                throw new ArgumentException(
+                    $"The fees of processor '{processor.Profile.Name}' are invalid: 0 to 100 % plus a fixed fee that is not negative.",
+                    nameof(processors));
+            }
         }
 
         var duplicate = all.GroupBy(processor => processor.Profile.Name).FirstOrDefault(group => group.Count() > 1);

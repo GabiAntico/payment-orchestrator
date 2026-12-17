@@ -26,6 +26,15 @@ public class ProcessorRouterTests
     }
 
     [Fact]
+    public void The_fee_of_the_largest_amount_does_not_overflow()
+    {
+        // 9_223_372_036_854_775_807 * 1.9 % = 175_244_068_700_240_740.33; a long multiplication would wrap.
+        Alpha.Fee(new Money(long.MaxValue, Currency.USD)).ShouldBe(new Money(175_244_068_700_240_740, Currency.USD));
+        Bravo.Fee(new Money(long.MaxValue, Currency.USD)).Amount.ShouldBeGreaterThan(Alpha.Fee(new Money(long.MaxValue, Currency.USD)).Amount);
+        Names(Router(Bravo, Alpha).Route(new Money(long.MaxValue, Currency.USD))).ShouldBe(["alpha", "bravo"]);
+    }
+
+    [Fact]
     public void There_is_no_fee_for_a_currency_the_processor_does_not_accept() =>
         Should.Throw<ArgumentException>(() => Charlie.Fee(new Money(1000, Currency.ARS)));
 
@@ -76,6 +85,13 @@ public class ProcessorRouterTests
     [InlineData("a-processor-name-longer-than-20")]
     public void Processor_names_must_be_valid(string name) =>
         Should.Throw<ArgumentException>(() => Router(Profile(name, 100, [Currency.USD])));
+
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(10_001, 0)]
+    [InlineData(100, -1)]
+    public void Fees_must_be_between_0_and_100_percent_plus_a_fixed_fee_that_is_not_negative(int feeBasisPoints, long usdFixed) =>
+        Should.Throw<ArgumentException>(() => Router(Profile("odd", feeBasisPoints, [Currency.USD], usdFixed: usdFixed)));
 
     [Fact]
     public void Two_processors_cannot_share_a_name() =>
