@@ -23,22 +23,23 @@ public interface IPaymentProcessor
     Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken);
 }
 
-/// <param name="IdempotencyKey">
-/// The processor treats every request with the same key as one, so a retry can never charge twice.
+/// <param name="AttemptId">
+/// The authorization's idempotency key: the processor treats every request with the same id as one, so
+/// a repeated request can never charge twice. Later operations refer to the authorization by this id.
 /// </param>
-public sealed record AuthorizationRequest(Guid IdempotencyKey, Money Amount, string PaymentMethodToken);
+public sealed record AuthorizationRequest(Guid AttemptId, Money Amount, string PaymentMethodToken);
 
-/// <param name="PaymentId">
-/// Identifies the authorization at the processor, which received it as the authorization's idempotency
-/// key. Repeating a capture or a void of the same payment is safe: the processor does it once.
+/// <param name="AuthorizationId">
+/// The authorization at the processor: the id of the attempt it approved (<c>Payment.ProcessorReference</c>).
+/// Repeating a capture or a void of the same authorization is safe: the processor does it once.
 /// </param>
-public sealed record PaymentOperationRequest(Guid PaymentId, Money Amount);
+public sealed record PaymentOperationRequest(Guid AuthorizationId, Money Amount);
 
 /// <param name="IdempotencyKey">
 /// The merchant's key for this refund. The processor does each refund of a payment once per key, so a
 /// retry with the same key never refunds twice.
 /// </param>
-public sealed record RefundRequest(Guid PaymentId, string IdempotencyKey, Money Amount);
+public sealed record RefundRequest(Guid AuthorizationId, string IdempotencyKey, Money Amount);
 
 /// <param name="Reason">Why the payment was declined, as reported by the processor.</param>
 public sealed record AuthorizationResult(AuthorizationOutcome Outcome, string? Reason = null);

@@ -37,10 +37,12 @@ internal sealed class PaymentRepository(PaymentOrchestratorDbContext context) : 
             .ToListAsync(cancellationToken);
     }
 
-    // Filtered by merchant as well as by id: another merchant's payment is "not found". Refunds are
-    // part of the payment: the refundable amount depends on them.
+    // Filtered by merchant as well as by id: another merchant's payment is "not found". Refunds and
+    // attempts are part of the payment: the refundable amount and failover depend on them.
     private IQueryable<Payment> Query(Guid merchantId, Guid paymentId) =>
         context.Set<Payment>()
             .Include(payment => payment.Refunds)
+            // In order: the domain reads the latest attempt as the last one.
+            .Include(payment => payment.Attempts.OrderBy(attempt => attempt.Number))
             .Where(payment => payment.Id == paymentId && payment.MerchantId == merchantId);
 }

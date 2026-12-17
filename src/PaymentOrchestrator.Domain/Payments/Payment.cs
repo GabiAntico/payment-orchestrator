@@ -32,6 +32,8 @@ public sealed class Payment
 
     private readonly List<PaymentRefund> refunds = [];
 
+    private readonly List<PaymentAttempt> attempts = [];
+
     // For EF Core, which creates the object and then sets its properties.
     private Payment() => PaymentMethodToken = string.Empty;
 
@@ -60,10 +62,19 @@ public sealed class Payment
     public PaymentStatus Status { get; private set; }
 
     /// <summary>
-    /// The processor the payment was sent to, which also captures, voids and refunds it. Null when no
-    /// processor accepted the payment.
+    /// The processor of the latest attempt: the one that authorized the payment, which also captures,
+    /// voids and refunds it. Null when no processor accepted the payment.
     /// </summary>
     public string? Processor { get; private set; }
+
+    /// <summary>
+    /// The id <see cref="Processor"/> knows the authorization by: the latest attempt's id. Sent with
+    /// every capture, void and refund.
+    /// </summary>
+    public Guid? ProcessorReference { get; private set; }
+
+    /// <summary>Every call to a processor to authorize the payment, in order.</summary>
+    public IReadOnlyList<PaymentAttempt> Attempts => attempts;
 
     /// <summary>Why the payment is Declined, Failed or Unknown, as reported by the processor.</summary>
     public string? StatusReason { get; private set; }
@@ -111,9 +122,13 @@ public sealed class Payment
         return new Payment(Guid.CreateVersion7(now), merchantId, amount, paymentMethodToken, now);
     }
 
-    /// <summary>Chooses the processor to send a Pending payment to, before it is called.</summary>
-    /// <exception cref="InvalidOperationException">The payment was already processed.</exception>
-    public void RouteTo(string processor)
+    /// <summary>
+    /// Starts an attempt to authorize the payment with a processor, before calling it. A new attempt
+    /// is only allowed after one that was Unavailable: any other answer may have charged the customer,
+    /// and trying another processor could charge twice (docs/PRODUCT.md, "Failover").
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The payment was processed, or its latest attempt may have charged.</exception>
+    public PaymentAttempt StartAttempt(string processor, DateTimeOffset now)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(processor);
         if (processor.Length > MaxProcessorLength)
@@ -124,10 +139,32 @@ public sealed class Payment
         // The orchestrator's own step, never a merchant's request: breaking it is a bug.
         if (Status != PaymentStatus.Pending)
         {
-            throw new InvalidOperationException($"A {Status} payment was already processed: it cannot change processor.");
+            throw new InvalidOperationException($"A {Status} payment was already processed: it cannot be sent to a processor again.");
         }
 
+        if (attempts.Count > 0 && attempts[^1].Outcome != AttemptOutcome.Unavailable)
+        {
+            throw new InvalidOperationException(
+                $"Attempt {attempts[^1].Number} ended {attempts[^1].Outcome?.ToString() ?? "without an answer"}: another processor could charge twice.");
+        }
+
+        var attempt = new PaymentAttempt(Guid.CreateVersion7(now), attempts.Count + 1, processor, now);
+        attempts.Add(attempt);
         Processor = processor;
+        ProcessorReference = attempt.Id;
+        return attempt;
+    }
+
+    /// <summary>Records what the processor answered to the attempt in progress. The status changes separately.</summary>
+    /// <exception cref="InvalidOperationException">No attempt is in progress.</exception>
+    public void CompleteAttempt(AttemptOutcome outcome, string? reason, DateTimeOffset now)
+    {
+        if (attempts.Count == 0)
+        {
+            throw new InvalidOperationException("The payment has no attempt to complete.");
+        }
+
+        attempts[^1].Complete(outcome, reason, now);
     }
 
     /// <summary>A processor approved the payment, or an Unknown payment turned out approved.</summary>

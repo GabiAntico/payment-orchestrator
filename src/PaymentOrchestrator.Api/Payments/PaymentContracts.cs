@@ -20,7 +20,8 @@ public sealed class CreatePaymentRequestValidator : AbstractValidator<CreatePaym
 
 /// <param name="Amount">In minor units: 1050 is 10.50.</param>
 /// <param name="StatusReason">Why the payment is Declined, Failed or Unknown.</param>
-/// <param name="Processor">The processor the payment was sent to; null when none accepted it.</param>
+/// <param name="Processor">The processor of the latest attempt, which authorized the payment; null when none accepted it.</param>
+/// <param name="Attempts">Every call to a processor to authorize the payment, in order (failover).</param>
 public sealed record PaymentResponse(
     Guid Id,
     long Amount,
@@ -34,7 +35,8 @@ public sealed record PaymentResponse(
     DateTimeOffset UpdatedAt,
     DateTimeOffset? AuthorizedAt,
     DateTimeOffset? AuthorizationExpiresAt,
-    DateTimeOffset? CapturedAt)
+    DateTimeOffset? CapturedAt,
+    IReadOnlyList<PaymentAttemptResponse> Attempts)
 {
     public static PaymentResponse From(Payment payment) =>
         new(
@@ -50,7 +52,8 @@ public sealed record PaymentResponse(
             payment.UpdatedAt,
             payment.AuthorizedAt,
             payment.AuthorizationExpiresAt,
-            payment.CapturedAt);
+            payment.CapturedAt,
+            [.. payment.Attempts.Select(PaymentAttemptResponse.From)]);
 }
 
 /// <param name="Amount">In minor units: 300 is 3.00. At most what is left to refund.</param>
@@ -87,4 +90,28 @@ public sealed record RefundResponse(
             refund.CreatedAt,
             payment.Status,
             payment.RefundedAmount.Amount);
+}
+
+/// <param name="Number">1 for the first attempt, 2 for the first failover, and so on.</param>
+/// <param name="Outcome">Null while the call is in progress, or if it never finished.</param>
+/// <param name="Reason">Why the issuer declined, when <paramref name="Outcome"/> is Declined.</param>
+/// <param name="DurationMs">How long the processor took to answer, in milliseconds.</param>
+public sealed record PaymentAttemptResponse(
+    int Number,
+    string Processor,
+    AttemptOutcome? Outcome,
+    string? Reason,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? CompletedAt,
+    long? DurationMs)
+{
+    public static PaymentAttemptResponse From(PaymentAttempt attempt) =>
+        new(
+            attempt.Number,
+            attempt.Processor,
+            attempt.Outcome,
+            attempt.Reason,
+            attempt.StartedAt,
+            attempt.CompletedAt,
+            attempt.Duration is { } duration ? (long)duration.TotalMilliseconds : null);
 }

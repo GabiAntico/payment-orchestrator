@@ -45,8 +45,8 @@ public class ProcessorRoutingTests(ApiFactory factory)
 
         usd.Processor.ShouldBe("cheap");
         ars.Processor.ShouldBe("pricey");
-        cheapUsdOnly.Calls.ShouldBe([$"authorize {usd.Id}"]);
-        pricey.Calls.ShouldBe([$"authorize {ars.Id}"]);
+        cheapUsdOnly.Calls.Select(call => call.Operation).ShouldBe(["authorize"]);
+        pricey.Calls.Select(call => call.Operation).ShouldBe(["authorize"]);
     }
 
     [Fact]
@@ -80,15 +80,18 @@ public class ProcessorRoutingTests(ApiFactory factory)
         refund.Headers.Add(PaymentsController.IdempotencyKeyHeader, Guid.NewGuid().ToString());
         (await sameMerchant.SendAsync(refund, CancellationToken)).EnsureSuccessStatusCode();
 
+        // Each later operation names the authorization by the id the processor approved it with.
         cheaper.Calls.ShouldBeEmpty();
+        var (captured, voided) = (original.Calls[0].Authorization, original.Calls[1].Authorization);
         original.Calls.ShouldBe(
         [
-            $"authorize {toCapture.Id}",
-            $"authorize {toVoid.Id}",
-            $"capture {toCapture.Id}",
-            $"void {toVoid.Id}",
-            $"refund {toCapture.Id}",
+            new("authorize", captured),
+            new("authorize", voided),
+            new("capture", captured),
+            new("void", voided),
+            new("refund", captured),
         ]);
+        captured.ShouldNotBe(voided);
     }
 
     [Fact]
@@ -126,31 +129,33 @@ public class ProcessorRoutingTests(ApiFactory factory)
         factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services => services.UseOnlyProcessors(processors)));
 
+    private sealed record Call(string Operation, Guid Authorization);
+
     // Approves and confirms everything, and records each call it gets, in order.
     private sealed class RecordingProcessor(ProcessorProfile profile) : IPaymentProcessor
     {
-        private readonly ConcurrentQueue<string> calls = new();
+        private readonly ConcurrentQueue<Call> calls = new();
 
         public ProcessorProfile Profile => profile;
 
-        public IReadOnlyList<string> Calls => [.. calls];
+        public IReadOnlyList<Call> Calls => [.. calls];
 
         public Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken)
         {
-            calls.Enqueue($"authorize {request.IdempotencyKey}");
+            calls.Enqueue(new("authorize", request.AttemptId));
             return Task.FromResult(new AuthorizationResult(AuthorizationOutcome.Approved));
         }
 
         public Task<bool> CaptureAsync(PaymentOperationRequest request, CancellationToken cancellationToken) =>
-            Record($"capture {request.PaymentId}");
+            Record(new("capture", request.AuthorizationId));
 
         public Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken) =>
-            Record($"void {request.PaymentId}");
+            Record(new("void", request.AuthorizationId));
 
         public Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken) =>
-            Record($"refund {request.PaymentId}");
+            Record(new("refund", request.AuthorizationId));
 
-        private Task<bool> Record(string call)
+        private Task<bool> Record(Call call)
         {
             calls.Enqueue(call);
             return Task.FromResult(true);

@@ -26,24 +26,94 @@ public class PaymentTests
     }
 
     [Fact]
-    public void A_pending_payment_is_routed_to_a_processor_once_and_keeps_it()
+    public void An_attempt_sends_the_payment_to_a_processor_by_a_new_reference()
     {
         var payment = Payment.Create(MerchantId, Usd(1000), "tok_approved", Now);
         payment.Processor.ShouldBeNull();
+        payment.ProcessorReference.ShouldBeNull();
 
-        payment.RouteTo("alpha");
-        payment.Authorize(Now);
+        var attempt = payment.StartAttempt("alpha", Now);
 
+        attempt.Number.ShouldBe(1);
+        attempt.Outcome.ShouldBeNull();
+        attempt.Id.ShouldNotBe(payment.Id);
         payment.Processor.ShouldBe("alpha");
-        Should.Throw<InvalidOperationException>(() => payment.RouteTo("bravo"));
+        payment.ProcessorReference.ShouldBe(attempt.Id);
+        payment.Attempts.ShouldBe([attempt]);
+    }
+
+    [Fact]
+    public void After_an_unavailable_processor_the_next_one_can_be_tried()
+    {
+        var payment = Payment.Create(MerchantId, Usd(1000), "tok_approved", Now);
+        var first = payment.StartAttempt("alpha", Now);
+        payment.CompleteAttempt(AttemptOutcome.Unavailable, null, Now.AddSeconds(1));
+
+        var second = payment.StartAttempt("charlie", Now.AddSeconds(1));
+        payment.CompleteAttempt(AttemptOutcome.Approved, null, Now.AddSeconds(3));
+        payment.Authorize(Now.AddSeconds(3));
+
+        first.Outcome.ShouldBe(AttemptOutcome.Unavailable);
+        first.Duration.ShouldBe(TimeSpan.FromSeconds(1));
+        second.Number.ShouldBe(2);
+        second.Duration.ShouldBe(TimeSpan.FromSeconds(2));
+        payment.Processor.ShouldBe("charlie");
+        payment.ProcessorReference.ShouldBe(second.Id);
+    }
+
+    [Theory]
+    [InlineData(AttemptOutcome.Approved)]
+    [InlineData(AttemptOutcome.Declined)]
+    [InlineData(AttemptOutcome.Timeout)]
+    [InlineData(AttemptOutcome.Error)]
+    public void No_other_processor_is_tried_after_an_answer_that_may_have_charged_or_was_final(AttemptOutcome outcome)
+    {
+        var payment = Payment.Create(MerchantId, Usd(1000), "tok_approved", Now);
+        payment.StartAttempt("alpha", Now);
+        payment.CompleteAttempt(outcome, outcome == AttemptOutcome.Declined ? "card_blocked" : null, Now);
+
+        Should.Throw<InvalidOperationException>(() => payment.StartAttempt("bravo", Now));
         payment.Processor.ShouldBe("alpha");
+        payment.Attempts.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void No_other_processor_is_tried_while_an_attempt_has_no_answer()
+    {
+        var payment = Payment.Create(MerchantId, Usd(1000), "tok_approved", Now);
+        payment.StartAttempt("alpha", Now);
+
+        Should.Throw<InvalidOperationException>(() => payment.StartAttempt("bravo", Now));
+    }
+
+    [Fact]
+    public void A_processed_payment_gets_no_more_attempts()
+    {
+        var payment = Payment.Create(MerchantId, Usd(1000), "tok_approved", Now);
+        payment.StartAttempt("alpha", Now);
+        payment.CompleteAttempt(AttemptOutcome.Unavailable, null, Now);
+        payment.Fail("no_processor_available", Now);
+
+        Should.Throw<InvalidOperationException>(() => payment.StartAttempt("bravo", Now));
+    }
+
+    [Fact]
+    public void An_attempt_gets_one_answer_only()
+    {
+        var payment = Payment.Create(MerchantId, Usd(1000), "tok_approved", Now);
+        Should.Throw<InvalidOperationException>(() => payment.CompleteAttempt(AttemptOutcome.Approved, null, Now));
+        payment.StartAttempt("alpha", Now);
+        payment.CompleteAttempt(AttemptOutcome.Approved, null, Now);
+
+        Should.Throw<InvalidOperationException>(() => payment.CompleteAttempt(AttemptOutcome.Declined, null, Now));
+        payment.Attempts[0].Outcome.ShouldBe(AttemptOutcome.Approved);
     }
 
     [Theory]
     [InlineData("")]
     [InlineData("a-processor-name-longer-than-20")]
     public void A_processor_name_must_be_valid(string processor) =>
-        Should.Throw<ArgumentException>(() => Payment.Create(MerchantId, Usd(1000), "tok_approved", Now).RouteTo(processor));
+        Should.Throw<ArgumentException>(() => Payment.Create(MerchantId, Usd(1000), "tok_approved", Now).StartAttempt(processor, Now));
 
     [Fact]
     public void A_payment_of_zero_is_rejected() =>

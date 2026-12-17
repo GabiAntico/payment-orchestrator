@@ -17,7 +17,7 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217202137_AddRoutingRules";
+    public override string LastMigrationId => "20261217210117_AddPaymentAttempts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -129,6 +129,9 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                     .IsUnicode(false)
                     .HasColumnType("character varying(20)");
 
+                b.Property<Guid?>("ProcessorReference")
+                    .HasColumnType("uuid");
+
                 b.Property<string>("Status")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -177,9 +180,52 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("MerchantId");
 
+                b.HasIndex("ProcessorReference");
+
                 b.HasIndex("Status", "AuthorizedAt");
 
                 b.ToTable("Payments");
+            });
+
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.PaymentAttempt", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset?>("CompletedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("Number")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Outcome")
+                    .HasMaxLength(20)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<Guid>("PaymentId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Processor")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(100)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<DateTimeOffset>("StartedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PaymentId", "Number")
+                    .IsUnique();
+
+                b.ToTable("PaymentAttempts");
             });
 
         modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.PaymentRefund", b =>
@@ -277,6 +323,15 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.PaymentAttempt", b =>
+            {
+                b.HasOne("PaymentOrchestrator.Domain.Payments.Payment", null)
+                    .WithMany("Attempts")
+                    .HasForeignKey("PaymentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.PaymentRefund", b =>
             {
                 b.HasOne("PaymentOrchestrator.Domain.Payments.Payment", null)
@@ -297,6 +352,8 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.Payment", b =>
             {
+                b.Navigation("Attempts");
+
                 b.Navigation("Refunds");
             });
 #pragma warning restore 612, 618

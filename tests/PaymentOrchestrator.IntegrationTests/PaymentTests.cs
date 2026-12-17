@@ -46,7 +46,7 @@ public class PaymentTests(ApiFactory factory)
         var read = await client.GetAsync(response.Headers.Location, CancellationToken);
 
         read.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await ReadAsync<PaymentResponse>(read)).ShouldBe(payment);
+        (await ReadAsync<PaymentResponse>(read)).ShouldBeSamePaymentAs(payment);
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public class PaymentTests(ApiFactory factory)
 
         retry.StatusCode.ShouldBe(HttpStatusCode.Created);
         retry.Headers.GetValues(PaymentsController.IdempotentReplayedHeader).ShouldBe(["true"]);
-        (await ReadAsync<PaymentResponse>(retry)).ShouldBe(first);
+        (await ReadAsync<PaymentResponse>(retry)).ShouldBeSamePaymentAs(first);
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public class PaymentTests(ApiFactory factory)
         var payment = await ReadAsync<PaymentResponse>(recovered);
         payment.Status.ShouldBe(PaymentStatus.Unknown);
         payment.StatusReason.ShouldBe(PaymentService.ProcessingInterrupted);
-        (await ReadAsync<PaymentResponse>(retry)).ShouldBe(payment);
+        (await ReadAsync<PaymentResponse>(retry)).ShouldBeSamePaymentAs(payment);
     }
 
     [Fact]
