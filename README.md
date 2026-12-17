@@ -29,6 +29,7 @@ docker compose up --build
 5. Call `POST /api/v1/payments/{id}/capture` with the payment's id: it becomes `Captured`. Capturing it again gets a `409` with the code `payment.invalid_transition`. A new payment can be voided instead (`/void`).
 6. Call `POST /api/v1/payments/{id}/refunds` with an `Idempotency-Key` and `{ "amount": 300, "currency": "USD" }`: the payment becomes `PartiallyRefunded`. Asking for more than what is left gets a `422` with the code `payment.refund_exceeds_captured_amount`.
 7. Call `PUT /api/v1/routing-rules` with `{ "rules": [{ "currency": "USD", "minAmount": 50000, "processors": ["bravo", "charlie"] }] }`. A new USD payment of 500.00 or more then shows `"processor": "bravo"`; smaller ones still go to `alpha`, the cheapest. `GET /api/v1/processors` lists the processors.
+8. Create a payment with the token `tok_alpha_unavailable`: alpha is down, so it fails over to charlie, and `attempts` shows both calls. With `tok_alpha_timeout` it stays `Unknown` instead: alpha may have charged, so no other processor is tried.
 
 ## License
 

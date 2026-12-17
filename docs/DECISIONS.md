@@ -274,3 +274,24 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - A row per rule with `POST`, `PATCH` and `DELETE` per rule. Reordering becomes several requests, and concurrent edits can interleave.
   - Deleting and inserting rows on every `PUT`: two concurrent `PUT`s could both delete, then both insert, leaving a mix of both rule sets.
 - **Follow-ups:** the rules are read on every payment; caching them per merchant (invalidated on `PUT`) when the load needs it.
+
+## D-025 — Payment attempts and safe failover
+
+- **Status:** Accepted · 2026-12-17
+- **Decision:**
+  - Every call to a processor to authorize a payment is a **`PaymentAttempt`**: number, processor, outcome, decline reason, start and end. Attempts are a table of their own (`PaymentAttempts`), loaded with their payment in order, and shown in the API.
+  - **The attempt id is the processor's idempotency key.** The payment keeps the latest one as `ProcessorReference` and sends it with every capture, void and refund: it is the id the processor knows the authorization by. The migration sets `ProcessorReference` to the payment id on existing payments, which was their key until now.
+  - **Write-ahead:** each attempt is saved before its call. The first is saved with the payment and its idempotency key; each failover saves the previous outcome and the new attempt together. After a crash, the database says which processor was asked and with which id; resolving such payments is plan PR 10c.
+  - **Failover only after Unavailable.**
+    - The service tries the route in order while processors answer Unavailable.
+    - Approved, Declined, Timeout or an error end the route.
+    - `Payment.StartAttempt` also refuses a new attempt after any answer but Unavailable, or while one has no answer. A bug in the service cannot charge twice: it fails instead.
+  - **A time budget:** a new attempt starts only if a whole processor timeout (30 s) still ends before the idempotency key counts as abandoned (2 minutes, D-019). Otherwise the payment is `Failed`, which is true, because every attempt so far was Unavailable. A failed save between attempts means a retry recovered the payment meanwhile: the retry's answer stands.
+  - The simulator has per-processor tokens (`tok_alpha_unavailable`, `tok_alpha_timeout`…) to show failover.
+- **Reason:** failover is why merchants use an orchestrator, and failing over at the wrong moment is the classic double charge. The rule lives in the domain, where it cannot be skipped. The attempts show what happened to every payment, as the panel and the processor metrics will need (plan PR 14).
+- **Rejected alternatives:**
+  - Retrying the same processor after Unavailable: the next processor is likelier to work, and the circuit breaker (plan PR 10b) will handle processors that keep failing.
+  - Keeping the payment id as the processor key: two processors would know one payment by the same id, and a status query could not tell the attempts apart.
+- **Follow-ups:**
+  - Circuit breaker per processor (plan PR 10b).
+  - Resolving `Unknown` payments with a status query by `ProcessorReference` (plan PR 10c).
