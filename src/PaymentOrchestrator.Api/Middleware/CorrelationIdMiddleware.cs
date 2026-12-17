@@ -32,7 +32,9 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next, ILogger<Correl
             return Task.CompletedTask;
         });
 
-        using (logger.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = correlationId }))
+        // A message template, not a dictionary: the JSON formatter writes CorrelationId as a field,
+        // and the simple console formatter prints "CorrelationId:<id>" instead of the dictionary type name.
+        using (logger.BeginScope("CorrelationId:{CorrelationId}", correlationId))
         {
             await next(context);
         }
