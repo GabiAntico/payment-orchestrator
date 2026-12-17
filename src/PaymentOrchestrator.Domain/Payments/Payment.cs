@@ -175,6 +175,25 @@ public sealed class Payment
         StatusReason = null;
     }
 
+    /// <summary>
+    /// An Unknown payment turned out authorized: the processor says so (D-027). It counts as authorized
+    /// from when its latest attempt started: the processor cannot have authorized it earlier, so its
+    /// authorization never outlives the processor's.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The payment is not Unknown.</exception>
+    public void ResolveAsAuthorized(DateTimeOffset now)
+    {
+        // Only the orchestrator resolves payments, never a merchant's request: breaking it is a bug.
+        if (Status != PaymentStatus.Unknown)
+        {
+            throw new InvalidOperationException($"Only an Unknown payment can be resolved; this one is {Status}.");
+        }
+
+        TransitionTo(PaymentStatus.Authorized, now);
+        AuthorizedAt = attempts.Count > 0 ? attempts[^1].StartedAt : CreatedAt;
+        StatusReason = null;
+    }
+
     /// <summary>The issuer refused the payment, for example for insufficient funds.</summary>
     public void Decline(string reason, DateTimeOffset now) => TransitionWithReason(PaymentStatus.Declined, reason, now);
 

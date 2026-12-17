@@ -192,6 +192,9 @@ public class FailoverTests(ApiFactory factory)
 
         public Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
 
+        public Task<AuthorizationStatusResult> GetAuthorizationAsync(Guid authorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(new AuthorizationStatusResult(AuthorizationStatus.Pending));
+
         public Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
     }
 }

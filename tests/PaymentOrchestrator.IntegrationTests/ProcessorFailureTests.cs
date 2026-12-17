@@ -154,6 +154,9 @@ public class ProcessorFailureTests(ApiFactory factory)
         public Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken) =>
             throw new HttpRequestException("The connection was reset after the request was sent.");
 
+        public Task<AuthorizationStatusResult> GetAuthorizationAsync(Guid authorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(new AuthorizationStatusResult(AuthorizationStatus.Pending));
+
         public Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken) =>
             throw new HttpRequestException("The connection was reset after the request was sent.");
     }
@@ -177,6 +180,9 @@ public class ProcessorFailureTests(ApiFactory factory)
         public Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken) =>
             new TaskCompletionSource<bool>().Task;
 
+        public Task<AuthorizationStatusResult> GetAuthorizationAsync(Guid authorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(new AuthorizationStatusResult(AuthorizationStatus.Pending));
+
         public Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken) =>
             new TaskCompletionSource<bool>().Task;
     }
@@ -191,6 +197,9 @@ public class ProcessorFailureTests(ApiFactory factory)
         public Task<bool> CaptureAsync(PaymentOperationRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
 
         public Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
+
+        public Task<AuthorizationStatusResult> GetAuthorizationAsync(Guid authorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(new AuthorizationStatusResult(AuthorizationStatus.Pending));
 
         public Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
     }

@@ -46,8 +46,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("RateLimiting:Anonymous:PermitLimit", "10000");
         builder.UseSetting("RateLimiting:Merchant:PermitLimit", "10000");
 
-        // The expiry job looks at every merchant's payments: AuthorizationExpiryTests runs it on demand.
+        // The jobs look at every merchant's payments: their tests run them on demand.
         builder.UseSetting("AuthorizationExpiry:Enabled", "false");
+        builder.UseSetting("UnknownPaymentResolution:Enabled", "false");
 
         // One shared circuit per processor would let a test's failures skip processors in another test:
         // CircuitBreakerTests turns it on in an API of its own.

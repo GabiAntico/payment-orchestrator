@@ -37,6 +37,26 @@ internal sealed class PaymentRepository(PaymentOrchestratorDbContext context) : 
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<UnknownPayment>> FindUnknownChangedBeforeAsync(
+        DateTimeOffset changedBefore, UnknownPayment? after, int limit, CancellationToken cancellationToken)
+    {
+        var unknown = context.Set<Payment>()
+            .Where(payment => payment.Status == PaymentStatus.Unknown && payment.UpdatedAt <= changedBefore);
+        if (after is not null)
+        {
+            unknown = unknown.Where(payment =>
+                payment.UpdatedAt > after.UpdatedAt
+                || (payment.UpdatedAt == after.UpdatedAt && payment.Id.CompareTo(after.PaymentId) > 0));
+        }
+
+        return await unknown
+            .OrderBy(payment => payment.UpdatedAt)
+            .ThenBy(payment => payment.Id)
+            .Take(limit)
+            .Select(payment => new UnknownPayment(payment.MerchantId, payment.Id, payment.UpdatedAt))
+            .ToListAsync(cancellationToken);
+    }
+
     // Filtered by merchant as well as by id: another merchant's payment is "not found". Refunds and
     // attempts are part of the payment: the refundable amount and failover depend on them.
     private IQueryable<Payment> Query(Guid merchantId, Guid paymentId) =>

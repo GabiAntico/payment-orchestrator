@@ -21,6 +21,12 @@ public interface IPaymentProcessor
 
     /// <summary>Returns part or all of the captured amount. True only when the processor confirmed it.</summary>
     Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// What the processor did with an authorization, by the id it was sent with: to resolve a payment left
+    /// <c>Unknown</c> after a timeout or a crash (D-027). A failure or no answer means it cannot tell yet.
+    /// </summary>
+    Task<AuthorizationStatusResult> GetAuthorizationAsync(Guid authorizationId, CancellationToken cancellationToken);
 }
 
 /// <param name="AttemptId">
@@ -57,4 +63,23 @@ public enum AuthorizationOutcome
 
     /// <summary>No answer in time: the processor may or may not have charged the customer.</summary>
     Timeout,
+}
+
+/// <param name="Reason">Why the issuer declined it, when <see cref="Status"/> is Declined.</param>
+public sealed record AuthorizationStatusResult(AuthorizationStatus Status, string? Reason = null);
+
+/// <summary>What the processor says it did with an authorization request.</summary>
+public enum AuthorizationStatus
+{
+    /// <summary>It authorized the payment: the funds are held.</summary>
+    Approved = 1,
+
+    /// <summary>The issuer refused it.</summary>
+    Declined,
+
+    /// <summary>It never processed a request with this id: nothing was charged.</summary>
+    NotFound,
+
+    /// <summary>It is still processing it: ask again later.</summary>
+    Pending,
 }

@@ -28,7 +28,17 @@ public sealed class PaymentService(
     public const string ProcessorTimeout = "processor_timeout";
     public const string ProcessorError = "processor_error";
     public const string ProcessingInterrupted = "processing_interrupted";
+    public const string NotProcessed = "not_processed";
     private const string DeclinedWithoutReason = "declined";
+
+    /// <summary>An Unknown payment is first asked about this long after its last change: a processor asked too soon often cannot tell yet.</summary>
+    public static readonly TimeSpan ResolveUnknownAfter = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// How long after its latest attempt started a "not found" from the processor is believed (D-027). Before
+    /// that, the request may still be on its way or in a queue at the processor, and could still be processed.
+    /// </summary>
+    public static readonly TimeSpan NotFoundIsFinalAfter = TimeSpan.FromMinutes(10);
 
     /// <summary>
     /// Creates a payment and authorizes it with the processor, at most once per idempotency key (D-019).
@@ -345,6 +355,99 @@ public sealed class PaymentService(
 
         return true;
     }
+
+    /// <summary>
+    /// Unknown payments due for a status query, oldest change first, one page at a time: pass the last one
+    /// of a page as <paramref name="after"/> for the next.
+    /// </summary>
+    public Task<IReadOnlyList<UnknownPayment>> FindUnknownPaymentsAsync(
+        UnknownPayment? after, int limit, CancellationToken cancellationToken) =>
+        payments.FindUnknownChangedBeforeAsync(timeProvider.GetUtcNow() - ResolveUnknownAfter, after, limit, cancellationToken);
+
+    /// <summary>
+    /// Asks the processor what it did with an Unknown payment's latest attempt, and settles the payment
+    /// when it can tell (D-027): Authorized, Declined, or Failed when it never processed it. Anything
+    /// else leaves it Unknown, for the next run or for reconciliation.
+    /// </summary>
+    public async Task<UnknownResolution> ResolveUnknownAsync(UnknownPayment reference, CancellationToken cancellationToken)
+    {
+        var payment = await payments.FindForUpdateAsync(reference.MerchantId, reference.PaymentId, cancellationToken);
+        if (payment is not { Status: PaymentStatus.Unknown })
+        {
+            return UnknownResolution.NotNeeded;
+        }
+
+        var status = payment.Processor is null
+            // No processor was ever asked (the request stopped before routing it): nothing was charged.
+            ? new AuthorizationStatusResult(AuthorizationStatus.NotFound)
+            : await QueryAuthorizationAsync(payment);
+        var now = timeProvider.GetUtcNow();
+        var resolution = Resolve(payment, status, now);
+        if (resolution == UnknownResolution.StillUnknown)
+        {
+            return resolution;
+        }
+
+        try
+        {
+            // The processor's answer is saved even if the job is stopping.
+            await unitOfWork.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (ConcurrencyConflictException)
+        {
+            // Changed since it was read, for example resolved by another instance of the job.
+            return UnknownResolution.NotNeeded;
+        }
+
+        logger.LogInformation("Unknown payment {PaymentId} resolved as {Resolution}.", payment.Id, resolution);
+        return resolution;
+    }
+
+    // Null when the processor cannot be asked now, or did not answer.
+    private async Task<AuthorizationStatusResult?> QueryAuthorizationAsync(Payment payment)
+    {
+        var processor = ProcessorOf(payment);
+        if (processor is null)
+        {
+            return null;
+        }
+
+        // A processor that keeps failing is not asked either: the payment waits for its circuit to close (D-026).
+        if (circuitBreaker.StateOf(processor.Profile.Name) == CircuitState.Open)
+        {
+            return null;
+        }
+
+        var authorizationId = payment.ProcessorReference.GetValueOrDefault();
+        return await CallProcessorAsync<AuthorizationStatusResult?>(
+            async token => await processor.GetAuthorizationAsync(authorizationId, token),
+            onTimeout: null,
+            onError: null,
+            "status query",
+            payment.Id);
+    }
+
+    private static UnknownResolution Resolve(Payment payment, AuthorizationStatusResult? status, DateTimeOffset now)
+    {
+        switch (status?.Status)
+        {
+            case AuthorizationStatus.Approved:
+                payment.ResolveAsAuthorized(now);
+                return UnknownResolution.Authorized;
+            case AuthorizationStatus.Declined:
+                payment.Decline(DeclineReason(status.Reason), now);
+                return UnknownResolution.Declined;
+            case AuthorizationStatus.NotFound when now - LastAttemptStart(payment) >= NotFoundIsFinalAfter:
+                payment.Fail(NotProcessed, now);
+                return UnknownResolution.Failed;
+            default:
+                // Pending, no answer, or a "not found" too early to believe: ask again at the next run.
+                return UnknownResolution.StillUnknown;
+        }
+    }
+
+    private static DateTimeOffset LastAttemptStart(Payment payment) =>
+        payment.Attempts.Count > 0 ? payment.Attempts[^1].StartedAt : payment.CreatedAt;
 
     private async Task<RefundPaymentResult> ReplayRefundAsync(
         Guid merchantId, Guid paymentId, Guid refundId, CancellationToken cancellationToken)

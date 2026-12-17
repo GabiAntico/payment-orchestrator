@@ -26,6 +26,51 @@ public class PaymentTests
     }
 
     [Fact]
+    public void An_unknown_payment_resolved_as_authorized_counts_from_when_its_latest_attempt_started()
+    {
+        var payment = Payment.Create(MerchantId, Usd(1000), "tok_approved", Now);
+        payment.StartAttempt("alpha", Now.AddSeconds(1));
+        payment.CompleteAttempt(AttemptOutcome.Unavailable, null, Now.AddSeconds(2));
+        payment.StartAttempt("charlie", Now.AddSeconds(3));
+        payment.CompleteAttempt(AttemptOutcome.Timeout, null, Now.AddSeconds(33));
+        payment.MarkUnknown("processor_timeout", Now.AddSeconds(33));
+
+        payment.ResolveAsAuthorized(Now.AddMinutes(5));
+
+        payment.Status.ShouldBe(PaymentStatus.Authorized);
+        payment.AuthorizedAt.ShouldBe(Now.AddSeconds(3));
+        payment.AuthorizationExpiresAt.ShouldBe(Now.AddSeconds(3) + Payment.AuthorizationLifetime);
+        payment.StatusReason.ShouldBeNull();
+        payment.UpdatedAt.ShouldBe(Now.AddMinutes(5));
+    }
+
+    [Fact]
+    public void An_unknown_payment_without_attempts_counts_as_authorized_from_its_creation()
+    {
+        var payment = Payment.Create(MerchantId, Usd(1000), "tok_approved", Now);
+        payment.MarkUnknown("processing_interrupted", Now.AddMinutes(2));
+
+        payment.ResolveAsAuthorized(Now.AddMinutes(5));
+
+        payment.AuthorizedAt.ShouldBe(Now);
+    }
+
+    [Theory]
+    [InlineData(PaymentStatus.Pending)]
+    [InlineData(PaymentStatus.Authorized)]
+    public void Only_an_unknown_payment_can_be_resolved(PaymentStatus status)
+    {
+        var payment = Payment.Create(MerchantId, Usd(1000), "tok_approved", Now);
+        if (status == PaymentStatus.Authorized)
+        {
+            payment.Authorize(Now);
+        }
+
+        Should.Throw<InvalidOperationException>(() => payment.ResolveAsAuthorized(Now.AddMinutes(5)));
+        payment.Status.ShouldBe(status);
+    }
+
+    [Fact]
     public void An_attempt_sends_the_payment_to_a_processor_by_a_new_reference()
     {
         var payment = Payment.Create(MerchantId, Usd(1000), "tok_approved", Now);
