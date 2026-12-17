@@ -10,6 +10,7 @@ using PaymentOrchestrator.Api.OpenApi;
 using PaymentOrchestrator.Api.RateLimiting;
 using PaymentOrchestrator.Api.Validation;
 using PaymentOrchestrator.Application;
+using PaymentOrchestrator.Application.Payments;
 using PaymentOrchestrator.Infrastructure;
 using PaymentOrchestrator.Infrastructure.Persistence;
 using Scalar.AspNetCore;
@@ -47,6 +48,12 @@ builder.Services.AddAuthentication(ApiKeyAuthentication.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthentication.SchemeName, configureOptions: null);
 builder.Services.AddAuthorization();
 builder.Services.AddApiRateLimiting(builder.Configuration);
+
+// Skips a processor that keeps failing, for a while (D-026).
+builder.Services.AddOptions<CircuitBreakerOptions>()
+    .Bind(builder.Configuration.GetSection(CircuitBreakerOptions.SectionName))
+    .Validate(options => options.IsValid, "CircuitBreaker needs a FailureThreshold from 1 to 100 and a positive OpenDuration.")
+    .ValidateOnStart();
 
 // Expires the authorizations not captured within 7 days (D-022).
 builder.Services.AddAuthorizationExpiryJob(builder.Configuration);

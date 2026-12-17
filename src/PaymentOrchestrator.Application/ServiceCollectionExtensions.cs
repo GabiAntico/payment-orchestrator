@@ -14,6 +14,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<MerchantService>();
         services.AddSingleton<ProcessorRouter>();
+        services.AddSingleton<ProcessorCircuitBreaker>();
         services.AddScoped<PaymentService>();
         services.AddScoped<RoutingService>();
 

@@ -48,6 +48,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         // The expiry job looks at every merchant's payments: AuthorizationExpiryTests runs it on demand.
         builder.UseSetting("AuthorizationExpiry:Enabled", "false");
+
+        // One shared circuit per processor would let a test's failures skip processors in another test:
+        // CircuitBreakerTests turns it on in an API of its own.
+        builder.UseSetting("CircuitBreaker:Enabled", "false");
     }
 
     public override async ValueTask DisposeAsync()

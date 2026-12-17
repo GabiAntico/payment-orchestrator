@@ -104,7 +104,13 @@ Merchants manage their rules with `GET` and `PUT /api/v1/routing-rules` (D-024):
 
 The processor a payment is sent to is stored on it (`processor` in the API): only that processor captures, voids and refunds it, even if routing would choose another one today. `GET /api/v1/processors` lists the processors, their currencies and fees. The first processor of the route is tried; failover to the next one is plan PR 10 (D-023).
 
-A **circuit breaker** per processor skips a processor that keeps failing, for a short cool-down, instead of making every payment wait for it to time out.
+A **circuit breaker** per processor skips a processor that keeps failing, for a short cool-down, instead of making every payment wait for it to time out (D-026):
+
+- 5 consecutive failures (Unavailable, timeout or error) open the processor's circuit: new payments skip it for 30 seconds. A decline is not a failure: the processor answered.
+- Then one trial payment goes to it (half-open). If it answers, the circuit closes; if not, it opens again for another 30 seconds.
+- When every processor of a route is skipped, the payment is `Failed` (`no_processor_available`) without calling any. Nothing was charged.
+- Only new payments are affected: capture, void and refund always go to the payment's processor.
+- `GET /api/v1/processors` shows each circuit (`Closed`, `Open`, `HalfOpen`). Circuits live in memory, one set per API instance.
 
 ## Failover: never charge twice
 
