@@ -146,3 +146,16 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Open sign-up** (`POST /api/v1/merchants`), so anyone can try the demo. It is rate limited (next PR).
   - **Validation:** FluentValidation validators next to the request contracts, run by one MVC action filter; invalid requests get `400` validation problem details with the correlation id. ASP.NET Core's implicit `[Required]` for non-nullable properties is turned off, so FluentValidation is the only source of rules. The domain still guards its own invariants.
 - **Follow-ups:** key rotation (several active keys per merchant), caching the key lookup.
+
+## D-017 — Rate limiting
+
+- **Status:** Accepted · 2026-12-17
+- **Decision:** ASP.NET Core's built-in rate limiter, one fixed-window policy applied to every controller endpoint:
+  - **Authenticated calls are counted per merchant** (100 per minute by default): one busy merchant cannot use up the capacity of the others.
+  - **Anonymous calls are counted per client IP address** (10 per minute by default): registration, and requests with a missing or invalid key. This also slows down anyone guessing keys.
+  - Over the limit: `429 Too Many Requests` with `Retry-After` (seconds), as problem details. No queueing: the caller decides when to retry.
+  - Health checks and API docs are not limited, so the hosting platform's probes are never rejected.
+  - The limiter runs after authentication, so it knows the merchant. Limits come from the `RateLimiting` settings and are validated at startup.
+- **Known limits:**
+  - Counters live in each instance's memory: with several instances, each one allows the full budget. A shared store (Redis) would be needed then.
+  - Behind the hosting platform's proxy, the client IP comes from `X-Forwarded-For`, which the API must be configured to trust (forwarded headers); otherwise every anonymous caller shares the proxy's address. This is set up with the deploy.
