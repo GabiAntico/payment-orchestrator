@@ -17,7 +17,7 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217173224_AddPayments";
+    public override string LastMigrationId => "20261217183406_AddPaymentVersion";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -133,6 +133,10 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
 
                 b.ComplexProperty(typeof(Dictionary<string, object>), "Amount", "PaymentOrchestrator.Domain.Payments.Payment.Amount#Money", b1 =>
                     {

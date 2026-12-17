@@ -145,6 +145,12 @@ public class ProcessorFailureTests(ApiFactory factory)
     {
         public Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken) =>
             throw new HttpRequestException("The connection was reset after the request was sent.");
+
+        public Task<bool> CaptureAsync(PaymentOperationRequest request, CancellationToken cancellationToken) =>
+            throw new HttpRequestException("The connection was reset after the request was sent.");
+
+        public Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken) =>
+            throw new HttpRequestException("The connection was reset after the request was sent.");
     }
 
     // Never answers and ignores the cancellation, like a stuck connection.
@@ -157,11 +163,21 @@ public class ProcessorFailureTests(ApiFactory factory)
             Called.TrySetResult();
             return new TaskCompletionSource<AuthorizationResult>().Task;
         }
+
+        public Task<bool> CaptureAsync(PaymentOperationRequest request, CancellationToken cancellationToken) =>
+            new TaskCompletionSource<bool>().Task;
+
+        public Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken) =>
+            new TaskCompletionSource<bool>().Task;
     }
 
     private sealed class AnsweringProcessor(AuthorizationResult result) : IPaymentProcessor
     {
         public Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken) =>
             Task.FromResult(result);
+
+        public Task<bool> CaptureAsync(PaymentOperationRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
+
+        public Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
     }
 }

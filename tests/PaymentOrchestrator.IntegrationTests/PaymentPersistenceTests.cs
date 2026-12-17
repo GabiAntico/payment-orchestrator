@@ -91,6 +91,50 @@ public class PaymentPersistenceTests(ApiFactory factory)
             () => second.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken));
     }
 
+    [Fact]
+    public async Task Two_requests_cannot_both_change_the_same_payment()
+    {
+        var merchantId = await RegisterMerchantAsync();
+        var payment = Payment.Create(merchantId, new Money(1050, Currency.USD), "tok_approved", Now);
+        payment.Authorize(Now);
+        await SaveAsync(scope => scope.GetRequiredService<IPaymentRepository>().Add(payment));
+        await using var first = factory.Services.CreateAsyncScope();
+        await using var second = factory.Services.CreateAsyncScope();
+        var firstCopy = await FindPaymentForUpdateAsync(first, merchantId, payment.Id);
+        var secondCopy = await FindPaymentForUpdateAsync(second, merchantId, payment.Id);
+
+        firstCopy.Capture(Now.AddMinutes(1));
+        secondCopy.Void(Now.AddMinutes(1));
+        await first.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken);
+
+        await Should.ThrowAsync<ConcurrencyConflictException>(
+            () => second.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken));
+        await using var reader = factory.Services.CreateAsyncScope();
+        (await FindPaymentForUpdateAsync(reader, merchantId, payment.Id)).Status.ShouldBe(PaymentStatus.Captured);
+    }
+
+    [Fact]
+    public async Task Each_save_of_a_payment_allows_the_next_one()
+    {
+        var merchantId = await RegisterMerchantAsync();
+        var payment = Payment.Create(merchantId, new Money(1050, Currency.USD), "tok_approved", Now);
+        await SaveAsync(scope => scope.GetRequiredService<IPaymentRepository>().Add(payment));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var tracked = await FindPaymentForUpdateAsync(scope, merchantId, payment.Id);
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        tracked.Authorize(Now);
+        await unitOfWork.SaveChangesAsync(CancellationToken);
+        tracked.Capture(Now);
+        await unitOfWork.SaveChangesAsync(CancellationToken);
+
+        tracked.Status.ShouldBe(PaymentStatus.Captured);
+    }
+
+    private static async Task<Payment> FindPaymentForUpdateAsync(AsyncServiceScope scope, Guid merchantId, Guid paymentId) =>
+        (await scope.ServiceProvider.GetRequiredService<IPaymentRepository>()
+            .FindForUpdateAsync(merchantId, paymentId, CancellationToken))!;
+
     private static async Task<IdempotencyRecord> FindForUpdateAsync(AsyncServiceScope scope, Guid merchantId, string key) =>
         (await scope.ServiceProvider.GetRequiredService<IIdempotencyRecordRepository>()
             .FindForUpdateAsync(merchantId, key, CancellationToken))!;

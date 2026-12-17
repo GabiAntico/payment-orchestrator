@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using PaymentOrchestrator.Application.Abstractions;
+using PaymentOrchestrator.Domain.Common;
 using PaymentOrchestrator.Domain.Payments;
 
 namespace PaymentOrchestrator.Application.Payments;
@@ -57,7 +58,13 @@ public sealed class PaymentService(
 
         // From the processor call on, the customer may be charged: the outcome is saved even if the
         // client gives up, so it is never lost. The payment id is the processor's idempotency key.
-        var result = await AuthorizeAsync(new AuthorizationRequest(payment.Id, payment.Amount, payment.PaymentMethodToken));
+        var request = new AuthorizationRequest(payment.Id, payment.Amount, payment.PaymentMethodToken);
+        var result = await CallProcessorAsync<AuthorizationResult?>(
+            async token => await processor.AuthorizeAsync(request, token),
+            onTimeout: new AuthorizationResult(AuthorizationOutcome.Timeout),
+            onError: null,
+            "authorization",
+            payment.Id);
         var now = timeProvider.GetUtcNow();
         Apply(result, payment, now);
         record.Complete(now);
@@ -78,6 +85,52 @@ public sealed class PaymentService(
     /// <summary>The merchant's payment, or null if it does not exist or belongs to another merchant.</summary>
     public Task<Payment?> FindAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
         payments.FindAsync(merchantId, paymentId, cancellationToken);
+
+    /// <summary>Collects the whole authorized amount.</summary>
+    /// <exception cref="DomainException">The payment is not Authorized, or its authorization expired.</exception>
+    public Task<PaymentOperationResult> CaptureAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
+        ChangeAsync(merchantId, paymentId, "capture", (payment, now) => payment.Capture(now), processor.CaptureAsync, cancellationToken);
+
+    /// <summary>Releases the authorized amount without collecting it.</summary>
+    /// <exception cref="DomainException">The payment is not Authorized.</exception>
+    public Task<PaymentOperationResult> VoidAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
+        ChangeAsync(merchantId, paymentId, "void", (payment, now) => payment.Void(now), processor.VoidAsync, cancellationToken);
+
+    /// <summary>
+    /// Changes the payment in memory first, so a broken rule fails before the processor is called;
+    /// then asks the processor, and saves only what it confirmed (D-020).
+    /// </summary>
+    /// <exception cref="ConcurrencyConflictException">Another request changed the payment at the same time.</exception>
+    private async Task<PaymentOperationResult> ChangeAsync(
+        Guid merchantId,
+        Guid paymentId,
+        string operation,
+        Action<Payment, DateTimeOffset> change,
+        Func<PaymentOperationRequest, CancellationToken, Task<bool>> callProcessor,
+        CancellationToken cancellationToken)
+    {
+        var payment = await payments.FindForUpdateAsync(merchantId, paymentId, cancellationToken);
+        if (payment is null)
+        {
+            return new(PaymentOperationStatus.NotFound);
+        }
+
+        change(payment, timeProvider.GetUtcNow());
+
+        var request = new PaymentOperationRequest(payment.Id, payment.Amount);
+        var confirmed = await CallProcessorAsync(
+            token => callProcessor(request, token), onTimeout: false, onError: false, operation, payment.Id);
+        if (!confirmed)
+        {
+            // Nothing is saved: the payment keeps its status. Even if the processor did it without
+            // answering, a retry is safe, because the processor does each operation of a payment once.
+            return new(PaymentOperationStatus.ProcessorUnavailable);
+        }
+
+        // The processor did it: save it even if the client gave up.
+        await unitOfWork.SaveChangesAsync(CancellationToken.None);
+        return new(PaymentOperationStatus.Done, payment);
+    }
 
     private async Task<CreatePaymentResult> ReuseAsync(
         IdempotencyRecord record, string requestHash, CancellationToken cancellationToken) =>
@@ -134,26 +187,30 @@ public sealed class PaymentService(
         return new(CreatePaymentStatus.Replayed, payment);
     }
 
-    /// <summary>The processor's answer, a Timeout after <see cref="ProcessorCallTimeout"/>, or null when the call failed.</summary>
-    private async Task<AuthorizationResult?> AuthorizeAsync(AuthorizationRequest request)
+    /// <summary>
+    /// Calls the processor for at most <see cref="ProcessorCallTimeout"/>, ignoring the client's cancellation:
+    /// once called, the processor may act, and its answer must not be lost. A failure never escapes, so
+    /// the caller always records an outcome: <paramref name="onTimeout"/> or <paramref name="onError"/>.
+    /// </summary>
+    private async Task<T> CallProcessorAsync<T>(
+        Func<CancellationToken, Task<T>> call, T onTimeout, T onError, string operation, Guid paymentId)
     {
         using var timeout = new CancellationTokenSource(ProcessorCallTimeout, timeProvider);
         try
         {
             // WaitAsync stops waiting even for a processor that ignores the cancellation.
-            return await processor.AuthorizeAsync(request, timeout.Token).WaitAsync(timeout.Token);
+            return await call(timeout.Token).WaitAsync(timeout.Token);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
-            logger.LogWarning("The processor did not answer in time for payment {PaymentId}.", request.IdempotencyKey);
-            return new AuthorizationResult(AuthorizationOutcome.Timeout);
+            logger.LogWarning("The processor did not answer the {Operation} of payment {PaymentId} in time.", operation, paymentId);
+            return onTimeout;
         }
         catch (Exception exception)
         {
-            // A network error, a bug: the request may have reached the processor, so the payment
-            // becomes Unknown instead of leaving it Pending and its idempotency key in use.
-            logger.LogError(exception, "The processor call failed for payment {PaymentId}; its outcome is unknown.", request.IdempotencyKey);
-            return null;
+            // A network error, a bug: the request may have reached the processor.
+            logger.LogError(exception, "The processor call for the {Operation} of payment {PaymentId} failed.", operation, paymentId);
+            return onError;
         }
     }
 

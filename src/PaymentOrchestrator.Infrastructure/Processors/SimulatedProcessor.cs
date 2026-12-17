@@ -22,4 +22,9 @@ internal sealed class SimulatedProcessor : IPaymentProcessor
             Timeout => new AuthorizationResult(AuthorizationOutcome.Timeout),
             _ => new AuthorizationResult(AuthorizationOutcome.Approved),
         });
+
+    // Every authorization this simulator approved can be captured or voided.
+    public Task<bool> CaptureAsync(PaymentOperationRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
+
+    public Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
 }

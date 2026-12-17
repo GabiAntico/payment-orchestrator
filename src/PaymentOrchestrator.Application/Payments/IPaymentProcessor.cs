@@ -6,12 +6,24 @@ namespace PaymentOrchestrator.Application.Payments;
 public interface IPaymentProcessor
 {
     Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Collects the whole authorized amount. True only when the processor confirmed it.</summary>
+    Task<bool> CaptureAsync(PaymentOperationRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Releases the authorized amount without collecting it. True only when the processor confirmed it.</summary>
+    Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken);
 }
 
 /// <param name="IdempotencyKey">
 /// The processor treats every request with the same key as one, so a retry can never charge twice.
 /// </param>
 public sealed record AuthorizationRequest(Guid IdempotencyKey, Money Amount, string PaymentMethodToken);
+
+/// <param name="PaymentId">
+/// Identifies the authorization at the processor, which received it as the authorization's idempotency
+/// key. Repeating a capture or a void of the same payment is safe: the processor does it once.
+/// </param>
+public sealed record PaymentOperationRequest(Guid PaymentId, Money Amount);
 
 /// <param name="Reason">Why the payment was declined, as reported by the processor.</param>
 public sealed record AuthorizationResult(AuthorizationOutcome Outcome, string? Reason = null);

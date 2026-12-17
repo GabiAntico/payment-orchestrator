@@ -40,7 +40,10 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             .HasMaxLength(Payment.MaxStatusReasonLength)
             .IsUnicode(false);
 
-        // Refunds are mapped with the refund endpoints (plan PR 8).
+        // Two requests changing the same payment (a capture and a void) cannot both win (D-020).
+        builder.Property<int>(PaymentOrchestratorDbContext.VersionProperty).IsConcurrencyToken();
+
+        // Refunds are mapped with the refund endpoints (plan PR 8b).
         builder.Ignore(payment => payment.Refunds);
     }
 
