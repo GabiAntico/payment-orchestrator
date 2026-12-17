@@ -28,6 +28,7 @@ docker compose up --build
 4. Call `POST /api/v1/payments` with an `Idempotency-Key` header (any unique value, such as a UUID) and `{ "amount": 1050, "currency": "USD", "paymentMethodToken": "tok_approved" }`. Send it again with the same key: you get the same payment back, not a second one. Other test tokens decline or fail the payment ([`docs/PRODUCT.md`](docs/PRODUCT.md#simulated-processors)).
 5. Call `POST /api/v1/payments/{id}/capture` with the payment's id: it becomes `Captured`. Capturing it again gets a `409` with the code `payment.invalid_transition`. A new payment can be voided instead (`/void`).
 6. Call `POST /api/v1/payments/{id}/refunds` with an `Idempotency-Key` and `{ "amount": 300, "currency": "USD" }`: the payment becomes `PartiallyRefunded`. Asking for more than what is left gets a `422` with the code `payment.refund_exceeds_captured_amount`.
+7. Call `PUT /api/v1/routing-rules` with `{ "rules": [{ "currency": "USD", "minAmount": 50000, "processors": ["bravo", "charlie"] }] }`. A new USD payment of 500.00 or more then shows `"processor": "bravo"`; smaller ones still go to `alpha`, the cheapest. `GET /api/v1/processors` lists the processors.
 
 ## License
 

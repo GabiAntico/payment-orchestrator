@@ -253,3 +253,24 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Follow-ups:**
   - Per-merchant routing rules (plan PR 9b).
   - Trying the next processor of the route when one is unavailable, and recording each attempt (plan PR 10).
+
+## D-024 — Per-merchant routing rules
+
+- **Status:** Accepted · 2026-12-17
+- **Decision:**
+  - A merchant's rules are one aggregate, `MerchantRouting`: an ordered list of `RoutingRule` (optional currency, optional inclusive amount range, 1 to 5 processors). The first rule that matches a payment sets its route, in the rule's order. Without a match, the default route applies (D-023).
+  - **Stored as one row per merchant,** with the rules as a JSON column (an EF Core complex collection: `nvarchar(max)` on SQL Server, `jsonb` on PostgreSQL). Rules are always read and replaced together, never queried one by one.
+  - **`PUT /api/v1/routing-rules` replaces the whole list** in one `UPDATE`. Two concurrent `PUT`s cannot mix their rules:
+    - The row's version (D-020) lets one of them win; the other gets `409 concurrency_conflict`.
+    - On a merchant's first rules, the primary key does the same.
+  - **Validation in two places:**
+    - The rule checks itself in the domain: range, currency for a range, processors.
+    - `RoutingService` checks against the configured processors that every processor exists and accepts the rule's currency.
+    - Both are `422` with a stable code. A typo is caught when the rules are saved, not by a failing payment.
+  - **Stale rules never lose a payment:** when a rule's processors are gone or do not accept the payment's currency, they are skipped. If none is left, the default route applies.
+  - A routing rule's currency is nullable. The OpenAPI document keeps the shared `Currency` enum free of `null`, so payments still show a required currency (`NonNullableEnumsTransformer`).
+- **Reason:** routing rules are how a merchant trades cost for reliability, for example large USD payments to the reliable processor. Replacing them as a whole matches how a merchant edits them (a list in the panel, plan PR 14) and avoids half-applied changes.
+- **Rejected alternatives:**
+  - A row per rule with `POST`, `PATCH` and `DELETE` per rule. Reordering becomes several requests, and concurrent edits can interleave.
+  - Deleting and inserting rows on every `PUT`: two concurrent `PUT`s could both delete, then both insert, leaving a mix of both rule sets.
+- **Follow-ups:** the rules are read on every payment; caching them per merchant (invalidated on `PUT`) when the load needs it.
