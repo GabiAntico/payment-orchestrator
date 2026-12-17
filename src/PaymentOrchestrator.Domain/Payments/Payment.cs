@@ -16,6 +16,8 @@ public sealed class Payment
 
     public const int MaxStatusReasonLength = 100;
 
+    public const int MaxProcessorLength = 20;
+
     // The whole state machine in one table: from each status, the statuses it can move to.
     // Statuses missing from the table are final.
     private static readonly FrozenDictionary<PaymentStatus, PaymentStatus[]> AllowedTransitions =
@@ -56,6 +58,12 @@ public sealed class Payment
     public string PaymentMethodToken { get; private set; }
 
     public PaymentStatus Status { get; private set; }
+
+    /// <summary>
+    /// The processor the payment was sent to, which also captures, voids and refunds it. Null when no
+    /// processor accepted the payment.
+    /// </summary>
+    public string? Processor { get; private set; }
 
     /// <summary>Why the payment is Declined, Failed or Unknown, as reported by the processor.</summary>
     public string? StatusReason { get; private set; }
@@ -101,6 +109,25 @@ public sealed class Payment
         }
 
         return new Payment(Guid.CreateVersion7(now), merchantId, amount, paymentMethodToken, now);
+    }
+
+    /// <summary>Chooses the processor to send a Pending payment to, before it is called.</summary>
+    /// <exception cref="InvalidOperationException">The payment was already processed.</exception>
+    public void RouteTo(string processor)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(processor);
+        if (processor.Length > MaxProcessorLength)
+        {
+            throw new ArgumentException($"A processor name cannot be longer than {MaxProcessorLength} characters.", nameof(processor));
+        }
+
+        // The orchestrator's own step, never a merchant's request: breaking it is a bug.
+        if (Status != PaymentStatus.Pending)
+        {
+            throw new InvalidOperationException($"A {Status} payment was already processed: it cannot change processor.");
+        }
+
+        Processor = processor;
     }
 
     /// <summary>A processor approved the payment, or an Unknown payment turned out approved.</summary>

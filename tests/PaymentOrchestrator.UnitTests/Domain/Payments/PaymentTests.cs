@@ -26,6 +26,26 @@ public class PaymentTests
     }
 
     [Fact]
+    public void A_pending_payment_is_routed_to_a_processor_once_and_keeps_it()
+    {
+        var payment = Payment.Create(MerchantId, Usd(1000), "tok_approved", Now);
+        payment.Processor.ShouldBeNull();
+
+        payment.RouteTo("alpha");
+        payment.Authorize(Now);
+
+        payment.Processor.ShouldBe("alpha");
+        Should.Throw<InvalidOperationException>(() => payment.RouteTo("bravo"));
+        payment.Processor.ShouldBe("alpha");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a-processor-name-longer-than-20")]
+    public void A_processor_name_must_be_valid(string processor) =>
+        Should.Throw<ArgumentException>(() => Payment.Create(MerchantId, Usd(1000), "tok_approved", Now).RouteTo(processor));
+
+    [Fact]
     public void A_payment_of_zero_is_rejected() =>
         Should.Throw<DomainException>(() => Payment.Create(MerchantId, Usd(0), "tok_approved", Now))
             .Code.ShouldBe(DomainErrorCodes.InvalidPaymentAmount);

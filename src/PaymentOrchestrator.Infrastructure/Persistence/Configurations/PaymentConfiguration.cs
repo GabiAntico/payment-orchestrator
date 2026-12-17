@@ -39,6 +39,10 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         // The expiry job looks for Authorized payments by authorization time.
         builder.HasIndex(payment => new { payment.Status, payment.AuthorizedAt });
 
+        builder.Property(payment => payment.Processor)
+            .HasMaxLength(Payment.MaxProcessorLength)
+            .IsUnicode(false);
+
         builder.Property(payment => payment.StatusReason)
             .HasMaxLength(Payment.MaxStatusReasonLength)
             .IsUnicode(false);

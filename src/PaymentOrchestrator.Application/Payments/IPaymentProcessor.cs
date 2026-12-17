@@ -2,9 +2,15 @@ using PaymentOrchestrator.Domain.Common;
 
 namespace PaymentOrchestrator.Application.Payments;
 
-/// <summary>A payment processor. The ones in this project are simulated (docs/PRODUCT.md).</summary>
+/// <summary>
+/// A payment processor. The ones in this project are simulated (docs/PRODUCT.md); there are several,
+/// and <see cref="ProcessorRouter"/> chooses among them.
+/// </summary>
 public interface IPaymentProcessor
 {
+    /// <summary>Its name, currencies and fees: what routing decides with.</summary>
+    ProcessorProfile Profile { get; }
+
     Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken);
 
     /// <summary>Collects the whole authorized amount. True only when the processor confirmed it.</summary>

@@ -124,7 +124,7 @@ public class RefundTests(ApiFactory factory)
         var client = await factory.MerchantClientAsync();
         var payment = await client.CapturedPaymentAsync();
         await using var unavailable = factory.WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services => services.AddSingleton<IPaymentProcessor, UnconfirmedRefundProcessor>()));
+            builder.ConfigureTestServices(services => services.UseOnlyProcessors(new UnconfirmedRefundProcessor())));
         var sameMerchantOnUnavailable = unavailable.CreateClient();
         sameMerchantOnUnavailable.DefaultRequestHeaders.Add(
             ApiKeyAuthentication.HeaderName, client.DefaultRequestHeaders.GetValues(ApiKeyAuthentication.HeaderName));
@@ -211,6 +211,9 @@ public class RefundTests(ApiFactory factory)
     // Approves and captures, but never confirms a refund, like a processor that goes down.
     private sealed class UnconfirmedRefundProcessor : IPaymentProcessor
     {
+        // Stands in for the processor that authorized the payment.
+        public ProcessorProfile Profile { get; } = TestProcessors.Profile(TestProcessors.DefaultProcessor);
+
         public Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken) =>
             Task.FromResult(new AuthorizationResult(AuthorizationOutcome.Approved));
 

@@ -20,12 +20,14 @@ public sealed class CreatePaymentRequestValidator : AbstractValidator<CreatePaym
 
 /// <param name="Amount">In minor units: 1050 is 10.50.</param>
 /// <param name="StatusReason">Why the payment is Declined, Failed or Unknown.</param>
+/// <param name="Processor">The processor the payment was sent to; null when none accepted it.</param>
 public sealed record PaymentResponse(
     Guid Id,
     long Amount,
     Currency Currency,
     PaymentStatus Status,
     string? StatusReason,
+    string? Processor,
     string PaymentMethodToken,
     long RefundedAmount,
     DateTimeOffset CreatedAt,
@@ -41,6 +43,7 @@ public sealed record PaymentResponse(
             payment.Amount.Currency,
             payment.Status,
             payment.StatusReason,
+            payment.Processor,
             payment.PaymentMethodToken,
             payment.RefundedAmount.Amount,
             payment.CreatedAt,
