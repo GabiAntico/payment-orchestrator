@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using PaymentOrchestrator.Application.Abstractions;
 using PaymentOrchestrator.Domain.Payments;
 
@@ -9,11 +10,13 @@ public sealed class PaymentService(
     IIdempotencyRecordRepository idempotencyRecords,
     IPaymentProcessor processor,
     IUnitOfWork unitOfWork,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ILogger<PaymentService> logger)
 {
     // Reasons stored on the payment when the orchestrator, not the issuer, decides the status.
     public const string NoProcessorAvailable = "no_processor_available";
     public const string ProcessorTimeout = "processor_timeout";
+    public const string ProcessorError = "processor_error";
     private const string DeclinedWithoutReason = "declined";
 
     /// <summary>
@@ -48,8 +51,7 @@ public sealed class PaymentService(
 
         // From the processor call on, the customer may be charged: the outcome is saved even if the
         // client gives up, so it is never lost. The payment id is the processor's idempotency key.
-        var result = await processor.AuthorizeAsync(
-            new AuthorizationRequest(payment.Id, payment.Amount, payment.PaymentMethodToken), CancellationToken.None);
+        var result = await AuthorizeAsync(new AuthorizationRequest(payment.Id, payment.Amount, payment.PaymentMethodToken));
         var now = timeProvider.GetUtcNow();
         Apply(result, payment, now);
         record.Complete(now);
@@ -74,16 +76,35 @@ public sealed class PaymentService(
             _ => new(CreatePaymentStatus.KeyReusedWithDifferentRequest),
         };
 
-    // The failover rules of docs/PRODUCT.md, for a route of a single processor.
-    private static void Apply(AuthorizationResult result, Payment payment, DateTimeOffset now)
+    /// <summary>The processor's answer, or null when the call failed without one.</summary>
+    private async Task<AuthorizationResult?> AuthorizeAsync(AuthorizationRequest request)
     {
-        switch (result.Outcome)
+        try
         {
+            return await processor.AuthorizeAsync(request, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            // A network error, a timeout, a bug: the request may have reached the processor, so the
+            // payment becomes Unknown instead of leaving it Pending and its idempotency key in use.
+            logger.LogError(exception, "The processor call failed for payment {PaymentId}; its outcome is unknown.", request.IdempotencyKey);
+            return null;
+        }
+    }
+
+    // The failover rules of docs/PRODUCT.md, for a route of a single processor.
+    private static void Apply(AuthorizationResult? result, Payment payment, DateTimeOffset now)
+    {
+        switch (result?.Outcome)
+        {
+            case null:
+                payment.MarkUnknown(ProcessorError, now);
+                break;
             case AuthorizationOutcome.Approved:
                 payment.Authorize(now);
                 break;
             case AuthorizationOutcome.Declined:
-                payment.Decline(result.Reason ?? DeclinedWithoutReason, now);
+                payment.Decline(result!.Reason ?? DeclinedWithoutReason, now);
                 break;
             case AuthorizationOutcome.Unavailable:
                 // Nothing was charged. With one processor there is nothing to fail over to (plan PR 10).
@@ -94,7 +115,7 @@ public sealed class PaymentService(
                 payment.MarkUnknown(ProcessorTimeout, now);
                 break;
             default:
-                throw new InvalidOperationException($"Unexpected authorization outcome '{result.Outcome}'.");
+                throw new InvalidOperationException($"Unexpected authorization outcome '{result?.Outcome}'.");
         }
     }
 }
