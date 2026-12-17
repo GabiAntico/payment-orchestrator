@@ -1,0 +1,123 @@
+using Microsoft.Extensions.DependencyInjection;
+using PaymentOrchestrator.Application.Abstractions;
+using PaymentOrchestrator.Application.Merchants;
+using PaymentOrchestrator.Application.Payments;
+using PaymentOrchestrator.Domain.Common;
+using PaymentOrchestrator.Domain.Payments;
+using Shouldly;
+
+namespace PaymentOrchestrator.IntegrationTests;
+
+/// <summary>Payments and idempotency keys against the real SQL Server schema created by the migrations.</summary>
+public class PaymentPersistenceTests(ApiFactory factory)
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 17, 12, 0, 0, TimeSpan.Zero);
+
+    private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task A_payment_is_saved_and_read_back_with_its_money_and_status()
+    {
+        var merchantId = await RegisterMerchantAsync();
+        var payment = Payment.Create(merchantId, new Money(1050, Currency.ARS), "tok_approved", Now);
+        payment.Decline("insufficient_funds", Now.AddSeconds(1));
+        await SaveAsync(scope => scope.GetRequiredService<IPaymentRepository>().Add(payment));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var saved = (await scope.ServiceProvider.GetRequiredService<IPaymentRepository>()
+            .FindAsync(merchantId, payment.Id, CancellationToken))!;
+
+        saved.Amount.ShouldBe(new Money(1050, Currency.ARS));
+        saved.RefundedAmount.ShouldBe(Money.Zero(Currency.ARS));
+        saved.Status.ShouldBe(PaymentStatus.Declined);
+        saved.StatusReason.ShouldBe("insufficient_funds");
+        saved.UpdatedAt.ShouldBe(Now.AddSeconds(1));
+    }
+
+    [Fact]
+    public async Task Another_merchant_cannot_find_the_payment()
+    {
+        var merchantId = await RegisterMerchantAsync();
+        var otherMerchantId = await RegisterMerchantAsync();
+        var payment = Payment.Create(merchantId, new Money(1050, Currency.USD), "tok_approved", Now);
+        await SaveAsync(scope => scope.GetRequiredService<IPaymentRepository>().Add(payment));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var found = await scope.ServiceProvider.GetRequiredService<IPaymentRepository>()
+            .FindAsync(otherMerchantId, payment.Id, CancellationToken);
+
+        found.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task The_same_key_cannot_be_saved_twice_for_a_merchant()
+    {
+        var merchantId = await RegisterMerchantAsync();
+        await SaveKeyAsync(merchantId, "order-1001");
+
+        await Should.ThrowAsync<UniqueConstraintViolationException>(() => SaveKeyAsync(merchantId, "order-1001"));
+    }
+
+    [Fact]
+    public async Task Keys_are_compared_exactly_and_per_merchant()
+    {
+        var merchantId = await RegisterMerchantAsync();
+        await SaveKeyAsync(merchantId, "order-1001");
+
+        await SaveKeyAsync(merchantId, "ORDER-1001");
+        await SaveKeyAsync(await RegisterMerchantAsync(), "order-1001");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var record = await scope.ServiceProvider.GetRequiredService<IIdempotencyRecordRepository>()
+            .FindAsync(merchantId, "ORDER-1001", CancellationToken);
+        record!.Key.ShouldBe("ORDER-1001");
+    }
+
+    [Fact]
+    public async Task A_key_is_completed_only_once_even_by_concurrent_requests()
+    {
+        var merchantId = await RegisterMerchantAsync();
+        await SaveKeyAsync(merchantId, "order-2002");
+        await using var first = factory.Services.CreateAsyncScope();
+        await using var second = factory.Services.CreateAsyncScope();
+        var firstRecord = await FindForUpdateAsync(first, merchantId, "order-2002");
+        var secondRecord = await FindForUpdateAsync(second, merchantId, "order-2002");
+
+        firstRecord.Complete(Now);
+        secondRecord.Complete(Now.AddSeconds(1));
+        await first.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken);
+
+        await Should.ThrowAsync<ConcurrencyConflictException>(
+            () => second.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken));
+    }
+
+    private static async Task<IdempotencyRecord> FindForUpdateAsync(AsyncServiceScope scope, Guid merchantId, string key) =>
+        (await scope.ServiceProvider.GetRequiredService<IIdempotencyRecordRepository>()
+            .FindForUpdateAsync(merchantId, key, CancellationToken))!;
+
+    private async Task<Guid> RegisterMerchantAsync()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var registered = await scope.ServiceProvider.GetRequiredService<MerchantService>()
+            .RegisterAsync("Persistence Store", CancellationToken);
+        return registered.Merchant.Id;
+    }
+
+    private Task SaveKeyAsync(Guid merchantId, string key)
+    {
+        var payment = Payment.Create(merchantId, new Money(1050, Currency.USD), "tok_approved", Now);
+        return SaveAsync(scope =>
+        {
+            scope.GetRequiredService<IPaymentRepository>().Add(payment);
+            scope.GetRequiredService<IIdempotencyRecordRepository>()
+                .Add(IdempotencyRecord.Start(merchantId, key, "a1b2", payment.Id, Now));
+        });
+    }
+
+    private async Task SaveAsync(Action<IServiceProvider> addEntities)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        addEntities(scope.ServiceProvider);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken);
+    }
+}

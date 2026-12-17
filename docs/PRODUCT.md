@@ -32,7 +32,15 @@ Real processors are out of scope, so the orchestrator talks to simulated ones be
 | **Bravo**   | ARS, USD   | 2.9 % + fixed | Expensive and reliable.                                          |
 | **Charlie** | USD only   | 2.4 %         | Mid price, only for USD.                                         |
 
-Outcomes are deterministic for a given test token (for example `tok_approved`, `tok_declined_insufficient_funds`, `tok_processor_timeout`), so tests and demos are repeatable. Failure rates can be configured to show failover live.
+Outcomes are deterministic for a given test token, so tests and demos are repeatable. Failure rates can be configured to show failover live.
+
+| Test token                        | Processor outcome                                    |
+| --------------------------------- | ---------------------------------------------------- |
+| `tok_declined_insufficient_funds` | Declined, reason `insufficient_funds`                |
+| `tok_declined_card_blocked`       | Declined, reason `card_blocked`                      |
+| `tok_processor_unavailable`       | Unavailable before processing: nothing was charged   |
+| `tok_processor_timeout`           | Timeout: it may have charged                         |
+| Any other token (`tok_approved`)  | Approved                                             |
 
 ## Money
 
@@ -67,13 +75,16 @@ stateDiagram-v2
 
 ## Idempotency
 
-`POST /api/v1/payments` requires an `Idempotency-Key` header:
+`POST /api/v1/payments` requires an `Idempotency-Key` header (1 to 255 visible ASCII characters without spaces, unique per payment; a UUID or the merchant's order id). Keys belong to each merchant and are compared exactly (D-019):
 
-- Same merchant, same key, same body → the original response is returned and nothing is charged again.
-- Same merchant, same key, different body → `422 Unprocessable Entity`.
-- A request with the same key that is still being processed → `409 Conflict`.
+- Same merchant, same key, same body → the same payment is returned (`201`, with `Idempotent-Replayed: true`) and nothing is charged again.
+- Same merchant, same key, different body → `422 Unprocessable Entity` (`idempotency.key_reused`).
+- A request with the same key that is still being processed → `409 Conflict` (`idempotency.key_in_use`) with `Retry-After`.
+- A request that stopped before saving the processor's answer (a crash) is treated as abandoned after 2 minutes: the next retry gets the payment as `Unknown`, because the processor may have charged.
 
-The orchestrator also sends its own **attempt id** to the processor as the processor's idempotency key, so retries toward a processor can never charge twice either.
+A payment the processor declines is still created, with status `Declined` and the reason: the request worked, the issuer said no.
+
+The orchestrator also sends its own id to the processor as the processor's idempotency key (the payment id; the **attempt id** once failover exists), so retries toward a processor can never charge twice either.
 
 ## Routing
 

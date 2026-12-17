@@ -74,6 +74,15 @@ public class PaymentTests
     }
 
     [Fact]
+    public void A_reason_longer_than_100_characters_is_rejected_and_changes_nothing()
+    {
+        var payment = PaymentIn(PaymentStatus.Pending);
+
+        Should.Throw<ArgumentException>(() => payment.Decline(new string('r', Payment.MaxStatusReasonLength + 1), Now));
+        payment.Status.ShouldBe(PaymentStatus.Pending);
+    }
+
+    [Fact]
     public void Capture_is_rejected_once_the_authorization_expired()
     {
         var payment = PaymentIn(PaymentStatus.Authorized);
