@@ -18,6 +18,7 @@ public sealed class PaymentsController(PaymentService payments) : ControllerBase
 
     public const string KeyInUseCode = "idempotency.key_in_use";
     public const string KeyReusedCode = "idempotency.key_reused";
+    public const string ProcessorUnavailableCode = "processor_unavailable";
 
     /// <summary>Creates a payment and authorizes it with a processor.</summary>
     /// <remarks>
@@ -79,6 +80,48 @@ public sealed class PaymentsController(PaymentService payments) : ControllerBase
         var payment = await payments.FindAsync(User.GetMerchantId(), id, cancellationToken);
 
         return payment is null ? NotFound() : PaymentResponse.From(payment);
+    }
+
+    /// <summary>Collects the whole authorized amount.</summary>
+    /// <remarks>Only an Authorized payment whose authorization has not expired (7 days) can be captured.</remarks>
+    [HttpPost("{id:guid}/capture")]
+    [ProducesResponseType<PaymentResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
+    public async Task<ActionResult<PaymentResponse>> Capture(Guid id, CancellationToken cancellationToken) =>
+        ToResponse(await payments.CaptureAsync(User.GetMerchantId(), id, cancellationToken));
+
+    /// <summary>Releases the authorized amount without collecting it.</summary>
+    /// <remarks>Only an Authorized payment can be voided.</remarks>
+    [HttpPost("{id:guid}/void")]
+    [ProducesResponseType<PaymentResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
+    public async Task<ActionResult<PaymentResponse>> Void(Guid id, CancellationToken cancellationToken) =>
+        ToResponse(await payments.VoidAsync(User.GetMerchantId(), id, cancellationToken));
+
+    // Broken rules (409/422) and concurrency conflicts (409) are answered by DomainExceptionHandler.
+    private ActionResult<PaymentResponse> ToResponse(PaymentOperationResult result)
+    {
+        switch (result.Status)
+        {
+            case PaymentOperationStatus.Done:
+                return PaymentResponse.From(result.Payment!);
+            case PaymentOperationStatus.NotFound:
+                return NotFound();
+            case PaymentOperationStatus.ProcessorUnavailable:
+                Response.Headers.RetryAfter = "5";
+                return Problem(
+                    StatusCodes.Status503ServiceUnavailable,
+                    ProcessorUnavailableCode,
+                    "The processor did not confirm the operation. Nothing changed: retry it.");
+            default:
+                throw new InvalidOperationException($"Unexpected result '{result.Status}'.");
+        }
     }
 
     // Problem details with a stable "code", like the domain errors (D-018).
