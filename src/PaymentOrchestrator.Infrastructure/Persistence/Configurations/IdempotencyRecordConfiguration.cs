@@ -27,6 +27,10 @@ internal sealed class IdempotencyRecordConfiguration : IEntityTypeConfiguration<
             .IsFixedLength()
             .IsUnicode(false);
 
+        // Completing a key updates it only if it is still unfinished, so of two requests completing the
+        // same key (a slow original and the retry that recovered it) only one wins (D-019).
+        builder.Property(record => record.CompletedAt).IsConcurrencyToken();
+
         builder.HasOne<Merchant>().WithMany().HasForeignKey(record => record.MerchantId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Payment>().WithMany().HasForeignKey(record => record.PaymentId).OnDelete(DeleteBehavior.Restrict);
     }

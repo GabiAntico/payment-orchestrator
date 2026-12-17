@@ -74,6 +74,7 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
                     .UseCollation("Latin1_General_100_BIN2");
 
                 b.Property<DateTimeOffset?>("CompletedAt")
+                    .IsConcurrencyToken()
                     .HasColumnType("datetimeoffset");
 
                 b.Property<DateTimeOffset>("CreatedAt")

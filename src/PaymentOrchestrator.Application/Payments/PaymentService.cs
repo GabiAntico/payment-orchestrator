@@ -13,6 +13,12 @@ public sealed class PaymentService(
     TimeProvider timeProvider,
     ILogger<PaymentService> logger)
 {
+    /// <summary>
+    /// How long the orchestrator waits for a processor. Well under <see cref="IdempotencyRecord.AbandonedAfter"/>,
+    /// so a request whose key counts as abandoned is no longer waiting for its processor.
+    /// </summary>
+    public static readonly TimeSpan ProcessorCallTimeout = TimeSpan.FromSeconds(30);
+
     // Reasons stored on the payment when the orchestrator, not the issuer, decides the status.
     public const string NoProcessorAvailable = "no_processor_available";
     public const string ProcessorTimeout = "processor_timeout";
@@ -55,7 +61,16 @@ public sealed class PaymentService(
         var now = timeProvider.GetUtcNow();
         Apply(result, payment, now);
         record.Complete(now);
-        await unitOfWork.SaveChangesAsync(CancellationToken.None);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (ConcurrencyConflictException)
+        {
+            // The key was completed meanwhile: this request took so long that a retry recovered it as
+            // abandoned. Nothing of this request was saved; the retry's answer stands (D-019).
+            return await ReplayAsync(merchantId, payment.Id);
+        }
 
         return new(CreatePaymentStatus.Created, payment);
     }
@@ -68,14 +83,18 @@ public sealed class PaymentService(
         IdempotencyRecord record, string requestHash, CancellationToken cancellationToken) =>
         record.Check(requestHash, timeProvider.GetUtcNow()) switch
         {
-            IdempotencyCheck.Replay => new(
-                CreatePaymentStatus.Replayed,
-                await payments.FindAsync(record.MerchantId, record.PaymentId, cancellationToken)
-                    ?? throw new InvalidOperationException($"The payment of idempotency key '{record.Key}' does not exist.")),
+            IdempotencyCheck.Replay => await ReplayAsync(record.MerchantId, record.PaymentId, cancellationToken),
             IdempotencyCheck.InProgress => new(CreatePaymentStatus.KeyInUse),
             IdempotencyCheck.Abandoned => await RecoverAsync(record.MerchantId, record.Key, cancellationToken),
             _ => new(CreatePaymentStatus.KeyReusedWithDifferentRequest),
         };
+
+    private async Task<CreatePaymentResult> ReplayAsync(
+        Guid merchantId, Guid paymentId, CancellationToken cancellationToken = default) =>
+        new(
+            CreatePaymentStatus.Replayed,
+            await payments.FindAsync(merchantId, paymentId, cancellationToken)
+                ?? throw new InvalidOperationException($"The payment '{paymentId}' of an idempotency key does not exist."));
 
     /// <summary>
     /// Finishes a request that stopped between saving its payment and saving the processor's answer
@@ -90,33 +109,49 @@ public sealed class PaymentService(
         var payment = await payments.FindForUpdateAsync(merchantId, record.PaymentId, cancellationToken)
             ?? throw new InvalidOperationException($"The payment of idempotency key '{key}' does not exist.");
 
-        // Another retry may have recovered it in the meantime.
-        if (record.CompletedAt is null)
+        if (record.CompletedAt is not null)
         {
-            var now = timeProvider.GetUtcNow();
-            if (payment.Status == PaymentStatus.Pending)
-            {
-                payment.MarkUnknown(ProcessingInterrupted, now);
-            }
+            return new(CreatePaymentStatus.Replayed, payment);
+        }
 
-            record.Complete(now);
+        var now = timeProvider.GetUtcNow();
+        if (payment.Status == PaymentStatus.Pending)
+        {
+            payment.MarkUnknown(ProcessingInterrupted, now);
+        }
+
+        record.Complete(now);
+        try
+        {
             await unitOfWork.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (ConcurrencyConflictException)
+        {
+            // Another request completed the key first (a concurrent recovery): its answer stands.
+            return await ReplayAsync(merchantId, payment.Id);
         }
 
         return new(CreatePaymentStatus.Replayed, payment);
     }
 
-    /// <summary>The processor's answer, or null when the call failed without one.</summary>
+    /// <summary>The processor's answer, a Timeout after <see cref="ProcessorCallTimeout"/>, or null when the call failed.</summary>
     private async Task<AuthorizationResult?> AuthorizeAsync(AuthorizationRequest request)
     {
+        using var timeout = new CancellationTokenSource(ProcessorCallTimeout, timeProvider);
         try
         {
-            return await processor.AuthorizeAsync(request, CancellationToken.None);
+            // WaitAsync stops waiting even for a processor that ignores the cancellation.
+            return await processor.AuthorizeAsync(request, timeout.Token).WaitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            logger.LogWarning("The processor did not answer in time for payment {PaymentId}.", request.IdempotencyKey);
+            return new AuthorizationResult(AuthorizationOutcome.Timeout);
         }
         catch (Exception exception)
         {
-            // A network error, a timeout, a bug: the request may have reached the processor, so the
-            // payment becomes Unknown instead of leaving it Pending and its idempotency key in use.
+            // A network error, a bug: the request may have reached the processor, so the payment
+            // becomes Unknown instead of leaving it Pending and its idempotency key in use.
             logger.LogError(exception, "The processor call failed for payment {PaymentId}; its outcome is unknown.", request.IdempotencyKey);
             return null;
         }

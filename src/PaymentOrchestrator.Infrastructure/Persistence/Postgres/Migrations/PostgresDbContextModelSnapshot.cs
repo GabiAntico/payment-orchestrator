@@ -73,6 +73,7 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(255)");
 
                 b.Property<DateTimeOffset?>("CompletedAt")
+                    .IsConcurrencyToken()
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<DateTimeOffset>("CreatedAt")

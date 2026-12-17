@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace PaymentOrchestrator.Domain.Payments;
 
 /// <summary>
@@ -38,6 +40,13 @@ public sealed class IdempotencyRecord
     /// <summary>When the first request finished. Until then, the key is in use.</summary>
     public DateTimeOffset? CompletedAt { get; private set; }
 
+    /// <summary>
+    /// 1 to <see cref="MaxKeyLength"/> visible ASCII characters, without spaces: enough for UUIDs and order ids,
+    /// and stored and compared byte for byte by every database, so two different keys never collide.
+    /// </summary>
+    public static bool IsValidKey([NotNullWhen(true)] string? key) =>
+        key is { Length: > 0 and <= MaxKeyLength } && key.All(character => character is >= '!' and <= '~');
+
     /// <summary>Records the key when its first request creates the payment, before the processor is called.</summary>
     public static IdempotencyRecord Start(Guid merchantId, string key, string requestHash, Guid paymentId, DateTimeOffset now)
     {
@@ -46,10 +55,9 @@ public sealed class IdempotencyRecord
             throw new ArgumentException("An idempotency key belongs to a merchant and a payment.");
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        if (key.Length > MaxKeyLength)
+        if (!IsValidKey(key))
         {
-            throw new ArgumentException($"The idempotency key cannot be longer than {MaxKeyLength} characters.", nameof(key));
+            throw new ArgumentException($"The idempotency key must have 1 to {MaxKeyLength} visible ASCII characters.", nameof(key));
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(requestHash);

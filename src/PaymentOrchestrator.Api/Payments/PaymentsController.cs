@@ -35,11 +35,11 @@ public sealed class PaymentsController(PaymentService payments) : ControllerBase
         CreatePaymentRequest request,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > IdempotencyRecord.MaxKeyLength)
+        if (!IdempotencyRecord.IsValidKey(idempotencyKey))
         {
             ModelState.AddModelError(
                 IdempotencyKeyHeader,
-                $"The {IdempotencyKeyHeader} header is required, with at most {IdempotencyRecord.MaxKeyLength} characters.");
+                $"The {IdempotencyKeyHeader} header is required: 1 to {IdempotencyRecord.MaxKeyLength} visible ASCII characters, such as a UUID.");
             return ValidationProblem(ModelState);
         }
 

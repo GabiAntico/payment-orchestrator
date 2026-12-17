@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using PaymentOrchestrator.Api.Authentication;
 using PaymentOrchestrator.Api.Merchants;
 using PaymentOrchestrator.Api.Payments;
@@ -44,6 +45,29 @@ public class ProcessorFailureTests(ApiFactory factory)
         retry.StatusCode.ShouldBe(HttpStatusCode.Created);
         retry.Headers.GetValues(PaymentsController.IdempotentReplayedHeader).ShouldBe(["true"]);
         (await retry.Content.ReadFromJsonAsync<PaymentResponse>(Json, CancellationToken))!.Id.ShouldBe(payment.Id);
+    }
+
+    [Fact]
+    public async Task A_processor_that_does_not_answer_in_time_leaves_the_payment_unknown()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var processor = new SilentProcessor();
+        await using var api = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IPaymentProcessor>(processor);
+            services.AddSingleton<TimeProvider>(time);
+        }));
+        var client = await MerchantClientAsync(api);
+
+        var pending = CreateAsync(client, Guid.NewGuid().ToString());
+        await processor.Called.Task.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken);
+        time.Advance(PaymentService.ProcessorCallTimeout);
+        var response = await pending;
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var payment = (await response.Content.ReadFromJsonAsync<PaymentResponse>(Json, CancellationToken))!;
+        payment.Status.ShouldBe(PaymentStatus.Unknown);
+        payment.StatusReason.ShouldBe(PaymentService.ProcessorTimeout);
     }
 
     [Theory]
@@ -121,6 +145,18 @@ public class ProcessorFailureTests(ApiFactory factory)
     {
         public Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken) =>
             throw new HttpRequestException("The connection was reset after the request was sent.");
+    }
+
+    // Never answers and ignores the cancellation, like a stuck connection.
+    private sealed class SilentProcessor : IPaymentProcessor
+    {
+        public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken)
+        {
+            Called.TrySetResult();
+            return new TaskCompletionSource<AuthorizationResult>().Task;
+        }
     }
 
     private sealed class AnsweringProcessor(AuthorizationResult result) : IPaymentProcessor

@@ -19,6 +19,10 @@ public abstract class PaymentOrchestratorDbContext(DbContextOptions options) : D
         {
             await SaveChangesAsync(cancellationToken);
         }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new ConcurrencyConflictException(exception);
+        }
         catch (DbUpdateException exception) when (IsUniqueConstraintViolation(exception.InnerException))
         {
             throw new UniqueConstraintViolationException(exception);

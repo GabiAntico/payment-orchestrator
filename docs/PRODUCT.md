@@ -75,7 +75,7 @@ stateDiagram-v2
 
 ## Idempotency
 
-`POST /api/v1/payments` requires an `Idempotency-Key` header (1 to 255 characters, unique per payment; a UUID or the merchant's order id). Keys belong to each merchant and are compared exactly (D-019):
+`POST /api/v1/payments` requires an `Idempotency-Key` header (1 to 255 visible ASCII characters without spaces, unique per payment; a UUID or the merchant's order id). Keys belong to each merchant and are compared exactly (D-019):
 
 - Same merchant, same key, same body → the same payment is returned (`201`, with `Idempotent-Replayed: true`) and nothing is charged again.
 - Same merchant, same key, different body → `422 Unprocessable Entity` (`idempotency.key_reused`).

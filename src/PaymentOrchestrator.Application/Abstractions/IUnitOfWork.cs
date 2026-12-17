@@ -4,5 +4,6 @@ namespace PaymentOrchestrator.Application.Abstractions;
 public interface IUnitOfWork
 {
     /// <exception cref="UniqueConstraintViolationException">A row with the same unique key already exists.</exception>
+    /// <exception cref="ConcurrencyConflictException">Another request changed a row after it was read.</exception>
     Task SaveChangesAsync(CancellationToken cancellationToken);
 }

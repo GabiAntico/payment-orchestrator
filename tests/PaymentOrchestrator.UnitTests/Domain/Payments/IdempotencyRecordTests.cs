@@ -64,10 +64,28 @@ public class IdempotencyRecordTests
     }
 
     [Theory]
+    [InlineData("0f8fad5b-d9cb-469f-a165-70867728950e")]
+    [InlineData("order-1001")]
+    [InlineData("Order_1001.retry~2")]
+    public void Keys_of_visible_ascii_characters_are_valid(string key)
+    {
+        IdempotencyRecord.IsValidKey(key).ShouldBeTrue();
+        Start(key).Key.ShouldBe(key);
+    }
+
+    // Non-ASCII keys could collide once stored as ASCII; spaces are easy to lose on the way.
+    [Theory]
+    [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void A_key_cannot_be_blank(string key) =>
-        Should.Throw<ArgumentException>(() => Start(key));
+    [InlineData("order 1001")]
+    [InlineData("pedido-\u00f1")]
+    [InlineData("order-1001\t")]
+    public void Blank_non_ascii_or_spaced_keys_are_invalid(string? key)
+    {
+        IdempotencyRecord.IsValidKey(key).ShouldBeFalse();
+        Should.Throw<ArgumentException>(() => Start(key!));
+    }
 
     [Fact]
     public void A_key_cannot_be_longer_than_255_characters()

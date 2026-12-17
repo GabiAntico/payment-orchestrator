@@ -186,6 +186,20 @@ public class PaymentTests(ApiFactory factory)
         (await ReadAsync<ValidationProblemDetails>(response)).Errors.ShouldContainKey(PaymentsController.IdempotencyKeyHeader);
     }
 
+    [Theory]
+    [InlineData("order 1001")]
+    [InlineData("pedido-\u00e9")]
+    public async Task The_idempotency_key_is_visible_ascii(string key)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/payments") { Content = JsonContent.Create(Approved, options: Json) };
+        request.Headers.TryAddWithoutValidation(PaymentsController.IdempotencyKeyHeader, key);
+
+        var response = await (await MerchantClientAsync()).SendAsync(request, CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ReadAsync<ValidationProblemDetails>(response)).Errors.ShouldContainKey(PaymentsController.IdempotencyKeyHeader);
+    }
+
     [Fact]
     public async Task The_idempotency_key_has_at_most_255_characters()
     {

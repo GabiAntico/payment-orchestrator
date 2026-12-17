@@ -71,6 +71,7 @@ partial class _20261217173226_AddPayments
                     .HasColumnType("character varying(255)");
 
                 b.Property<DateTimeOffset?>("CompletedAt")
+                    .IsConcurrencyToken()
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<DateTimeOffset>("CreatedAt")

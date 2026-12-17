@@ -72,6 +72,7 @@ partial class _20261217173224_AddPayments
                     .UseCollation("Latin1_General_100_BIN2");
 
                 b.Property<DateTimeOffset?>("CompletedAt")
+                    .IsConcurrencyToken()
                     .HasColumnType("datetimeoffset");
 
                 b.Property<DateTimeOffset>("CreatedAt")

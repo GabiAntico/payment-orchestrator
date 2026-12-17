@@ -73,6 +73,28 @@ public class PaymentPersistenceTests(ApiFactory factory)
         record!.Key.ShouldBe("ORDER-1001");
     }
 
+    [Fact]
+    public async Task A_key_is_completed_only_once_even_by_concurrent_requests()
+    {
+        var merchantId = await RegisterMerchantAsync();
+        await SaveKeyAsync(merchantId, "order-2002");
+        await using var first = factory.Services.CreateAsyncScope();
+        await using var second = factory.Services.CreateAsyncScope();
+        var firstRecord = await FindForUpdateAsync(first, merchantId, "order-2002");
+        var secondRecord = await FindForUpdateAsync(second, merchantId, "order-2002");
+
+        firstRecord.Complete(Now);
+        secondRecord.Complete(Now.AddSeconds(1));
+        await first.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken);
+
+        await Should.ThrowAsync<ConcurrencyConflictException>(
+            () => second.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken));
+    }
+
+    private static async Task<IdempotencyRecord> FindForUpdateAsync(AsyncServiceScope scope, Guid merchantId, string key) =>
+        (await scope.ServiceProvider.GetRequiredService<IIdempotencyRecordRepository>()
+            .FindForUpdateAsync(merchantId, key, CancellationToken))!;
+
     private async Task<Guid> RegisterMerchantAsync()
     {
         await using var scope = factory.Services.CreateAsyncScope();
