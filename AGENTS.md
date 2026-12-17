@@ -12,7 +12,7 @@ A small **payment orchestrator** written in .NET: merchants integrate one API, a
 1. **English everywhere**: code, comments, commits, branches, PRs, docs (D-008).
 2. **Never commit or push directly to `main` or `develop`**. Work on a branch and open a PR (D-003).
 3. **Money is `long` minor units plus an ISO 4217 currency**. Never `double`, `float` or `decimal` amounts in the domain (see `docs/PRODUCT.md`).
-4. **No card data, no secrets** in code, logs, fixtures, issues or PRs. The repository is public (D-009).
+4. **No card data, no secrets** in code, logs, fixtures, issues or PRs. The repository is public (D-009). Test values must not look like real secrets either (`sk_live_…`): GitHub push protection rejects them.
 5. **Every query is scoped to a merchant**. A merchant must never see another merchant's data.
 6. **Business rules live in `Domain`** and are covered by unit tests. Controllers stay thin.
 7. **Never bump versions, edit `CHANGELOG.md` or create tags by hand**: release-please owns them (D-006).

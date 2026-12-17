@@ -20,6 +20,12 @@ docker compose up --build
 
 `docker compose down` stops everything; add `-v` to delete the database as well.
 
+### Try it
+
+1. In Scalar, call `POST /api/v1/merchants` with `{ "name": "My Store" }`. The response has your `apiKey`: it is shown only once.
+2. Set it as the `ApiKey` authentication in Scalar (it is sent as the `X-Api-Key` header).
+3. Call `GET /api/v1/merchants/me`.
+
 ## License
 
 [MIT](LICENSE)
