@@ -18,12 +18,12 @@ public class ProcessorCircuitBreakerTests
 
         Fail(breaker, "alpha", 2);
         breaker.StateOf("alpha").ShouldBe(CircuitState.Closed);
-        breaker.TryAcquire("alpha").ShouldBeTrue();
+        breaker.TryAcquire("alpha").ShouldNotBeNull();
 
-        breaker.RecordFailure("alpha");
+        Fail(breaker, "alpha", 1);
 
         breaker.StateOf("alpha").ShouldBe(CircuitState.Open);
-        breaker.TryAcquire("alpha").ShouldBeFalse();
+        breaker.TryAcquire("alpha").ShouldBeNull();
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public class ProcessorCircuitBreakerTests
         var breaker = Breaker(threshold: 3);
 
         Fail(breaker, "alpha", 2);
-        breaker.RecordSuccess("alpha");
+        breaker.RecordSuccess(Acquire(breaker, "alpha"));
         Fail(breaker, "alpha", 2);
 
         breaker.StateOf("alpha").ShouldBe(CircuitState.Closed);
@@ -43,72 +43,129 @@ public class ProcessorCircuitBreakerTests
     {
         var breaker = Breaker(threshold: 1);
 
-        breaker.RecordFailure("alpha");
+        Fail(breaker, "alpha", 1);
 
-        breaker.TryAcquire("alpha").ShouldBeFalse();
-        breaker.TryAcquire("bravo").ShouldBeTrue();
+        breaker.TryAcquire("alpha").ShouldBeNull();
+        breaker.TryAcquire("bravo").ShouldNotBeNull();
     }
 
     [Fact]
     public void After_the_open_duration_one_trial_goes_through_and_the_rest_wait()
     {
         var breaker = Breaker(threshold: 1);
-        breaker.RecordFailure("alpha");
+        Fail(breaker, "alpha", 1);
 
         time.Advance(OpenDuration - TimeSpan.FromSeconds(1));
-        breaker.TryAcquire("alpha").ShouldBeFalse();
+        breaker.TryAcquire("alpha").ShouldBeNull();
         time.Advance(TimeSpan.FromSeconds(1));
 
         breaker.StateOf("alpha").ShouldBe(CircuitState.HalfOpen);
-        breaker.TryAcquire("alpha").ShouldBeTrue();
-        breaker.TryAcquire("alpha").ShouldBeFalse();
+        breaker.TryAcquire("alpha").ShouldNotBeNull();
+        breaker.TryAcquire("alpha").ShouldBeNull();
     }
 
     [Fact]
     public void A_successful_trial_closes_the_circuit()
     {
-        var breaker = OpenThenTrial();
+        var (breaker, trial) = OpenThenTrial();
 
-        breaker.RecordSuccess("alpha");
+        breaker.RecordSuccess(trial);
 
         breaker.StateOf("alpha").ShouldBe(CircuitState.Closed);
-        breaker.TryAcquire("alpha").ShouldBeTrue();
-        breaker.TryAcquire("alpha").ShouldBeTrue();
+        breaker.TryAcquire("alpha").ShouldNotBeNull();
+        breaker.TryAcquire("alpha").ShouldNotBeNull();
     }
 
     [Fact]
     public void A_failed_trial_opens_the_circuit_for_another_whole_duration()
     {
-        var breaker = OpenThenTrial();
+        var (breaker, trial) = OpenThenTrial();
 
-        breaker.RecordFailure("alpha");
+        breaker.RecordFailure(trial);
 
         breaker.StateOf("alpha").ShouldBe(CircuitState.Open);
         time.Advance(OpenDuration - TimeSpan.FromSeconds(1));
-        breaker.TryAcquire("alpha").ShouldBeFalse();
+        breaker.TryAcquire("alpha").ShouldBeNull();
         time.Advance(TimeSpan.FromSeconds(1));
-        breaker.TryAcquire("alpha").ShouldBeTrue();
+        breaker.TryAcquire("alpha").ShouldNotBeNull();
     }
 
     [Fact]
     public void A_released_trial_lets_the_next_payment_try()
     {
-        var breaker = OpenThenTrial();
+        var (breaker, trial) = OpenThenTrial();
 
-        breaker.Release("alpha");
+        breaker.Release(trial);
 
-        breaker.TryAcquire("alpha").ShouldBeTrue();
+        breaker.TryAcquire("alpha").ShouldNotBeNull();
     }
 
     [Fact]
     public void A_trial_that_never_answers_does_not_keep_the_circuit_half_open_forever()
     {
-        var breaker = OpenThenTrial();
-        breaker.TryAcquire("alpha").ShouldBeFalse();
+        var (breaker, _) = OpenThenTrial();
+        breaker.TryAcquire("alpha").ShouldBeNull();
 
         time.Advance(OpenDuration);
 
-        breaker.TryAcquire("alpha").ShouldBeTrue();
+        breaker.TryAcquire("alpha").ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void A_slow_success_from_before_the_circuit_opened_does_not_close_it()
+    {
+        var breaker = Breaker(threshold: 1);
+        var slow = Acquire(breaker, "alpha");
+        Fail(breaker, "alpha", 1);
+
+        breaker.RecordSuccess(slow);
+
+        breaker.StateOf("alpha").ShouldBe(CircuitState.Open);
+        breaker.TryAcquire("alpha").ShouldBeNull();
+    }
+
+    [Fact]
+    public void Only_the_trial_decides_a_half_open_circuit()
+    {
+        var breaker = Breaker(threshold: 1);
+        var slow = Acquire(breaker, "alpha");
+        Fail(breaker, "alpha", 1);
+        time.Advance(OpenDuration);
+        var trial = Acquire(breaker, "alpha");
+
+        breaker.RecordFailure(slow);
+        breaker.StateOf("alpha").ShouldBe(CircuitState.HalfOpen);
+
+        breaker.RecordSuccess(trial);
+        breaker.StateOf("alpha").ShouldBe(CircuitState.Closed);
+    }
+
+    [Fact]
+    public void Releasing_a_lease_that_is_not_the_trial_does_not_hand_out_another_trial()
+    {
+        var breaker = Breaker(threshold: 1);
+        var ordinary = Acquire(breaker, "alpha");
+        Fail(breaker, "alpha", 1);
+        time.Advance(OpenDuration);
+        Acquire(breaker, "alpha");
+
+        breaker.Release(ordinary);
+
+        breaker.TryAcquire("alpha").ShouldBeNull();
+    }
+
+    [Fact]
+    public void The_answer_of_a_trial_that_was_given_up_on_is_ignored()
+    {
+        var (breaker, abandoned) = OpenThenTrial();
+        time.Advance(OpenDuration);
+        var trial = Acquire(breaker, "alpha");
+
+        breaker.RecordSuccess(abandoned);
+        breaker.StateOf("alpha").ShouldBe(CircuitState.HalfOpen);
+
+        breaker.RecordFailure(trial);
+        breaker.StateOf("alpha").ShouldBe(CircuitState.Open);
     }
 
     [Fact]
@@ -118,7 +175,7 @@ public class ProcessorCircuitBreakerTests
 
         Fail(breaker, "alpha", 10);
 
-        breaker.TryAcquire("alpha").ShouldBeTrue();
+        breaker.TryAcquire("alpha").ShouldNotBeNull();
         breaker.StateOf("alpha").ShouldBe(CircuitState.Closed);
     }
 
@@ -129,23 +186,26 @@ public class ProcessorCircuitBreakerTests
     public void Invalid_settings_are_detected(int threshold, int openSeconds) =>
         new CircuitBreakerOptions { FailureThreshold = threshold, OpenDuration = TimeSpan.FromSeconds(openSeconds) }.IsValid.ShouldBeFalse();
 
-    private ProcessorCircuitBreaker OpenThenTrial()
+    private (ProcessorCircuitBreaker Breaker, CircuitLease Trial) OpenThenTrial()
     {
         var breaker = Breaker(threshold: 1);
-        breaker.RecordFailure("alpha");
+        Fail(breaker, "alpha", 1);
         time.Advance(OpenDuration);
-        breaker.TryAcquire("alpha").ShouldBeTrue();
-        return breaker;
+        return (breaker, Acquire(breaker, "alpha"));
     }
 
     private ProcessorCircuitBreaker Breaker(int threshold, bool enabled = true) =>
         new(Options.Create(new CircuitBreakerOptions { Enabled = enabled, FailureThreshold = threshold, OpenDuration = OpenDuration }), time);
 
+    private static CircuitLease Acquire(ProcessorCircuitBreaker breaker, string processor) =>
+        breaker.TryAcquire(processor) ?? throw new InvalidOperationException($"The circuit of {processor} is open.");
+
+    // Each failure on a lease taken just before it, as payments do.
     private static void Fail(ProcessorCircuitBreaker breaker, string processor, int times)
     {
         for (var i = 0; i < times; i++)
         {
-            breaker.RecordFailure(processor);
+            breaker.RecordFailure(breaker.TryAcquire(processor) ?? throw new InvalidOperationException("The circuit is open."));
         }
     }
 }

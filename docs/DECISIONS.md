@@ -307,6 +307,7 @@ Architecture, technology and process decisions, with the reasoning behind them. 
     - The settings are in the `CircuitBreaker` section and validated on start.
   - **What counts:** Approved and Declined are successes, because the processor answered and a decline is the issuer's decision. Unavailable, timeout and errors are failures.
   - **Where it applies:** only when routing new payments. Skipped processors get no attempt. If every processor of the route is skipped, the payment is `Failed` (`no_processor_available`) without any call, which is true: nothing was charged. Capture, void and refund ignore it, because only the payment's processor can do them.
+  - **Leases and generations:** `TryAcquire` returns a lease that carries the circuit's generation, and every state change starts a new generation. Answers and releases count only for the current generation, so only the trial decides a half-open circuit. A slow call that started while the circuit was closed cannot close it after it opened, nor re-open it during a trial.
   - **The trial is never lost:**
     - A trial acquired but not made (a key conflict, or a retry that recovered the payment) is released at once.
     - A trial whose request died frees the circuit after another `OpenDuration`.

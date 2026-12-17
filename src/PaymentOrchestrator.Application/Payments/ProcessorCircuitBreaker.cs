@@ -32,23 +32,36 @@ public enum CircuitState
 }
 
 /// <summary>
+/// Permission to send one attempt to a processor, from <see cref="ProcessorCircuitBreaker.TryAcquire"/>.
+/// Its answer is reported with the lease, so an answer from before the circuit changed state is ignored.
+/// </summary>
+/// <param name="Generation">The circuit's state change the lease belongs to.</param>
+public readonly record struct CircuitLease(string Processor, long Generation);
+
+/// <summary>
 /// One circuit per processor, in memory (each API instance has its own). A processor that keeps failing
 /// is skipped for a while instead of making every payment wait for it, then tried again with a single
 /// payment (D-026). Only authorizations use it: capture, void and refund must go to the payment's processor.
 /// </summary>
+/// <remarks>
+/// Every state change starts a new generation. Answers and releases carry the generation of their lease,
+/// and only those of the current one count: a slow call that started while the circuit was closed cannot
+/// close it again once it opened, nor re-open it during a trial; only the trial decides a half-open circuit.
+/// </remarks>
 public sealed class ProcessorCircuitBreaker(IOptions<CircuitBreakerOptions> options, TimeProvider timeProvider)
 {
     private readonly Dictionary<string, Circuit> circuits = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Whether an attempt may go to the processor now. True for a closed circuit; for an open one whose
-    /// time is up, true once, for the trial payment, which must then be recorded or released.
+    /// A lease to send an attempt to the processor now, or null to skip it. A closed circuit always gives
+    /// one; an open circuit whose time is up gives one, for the trial payment. Report its answer with
+    /// <see cref="RecordSuccess"/> or <see cref="RecordFailure"/>, or <see cref="Release"/> it if unused.
     /// </summary>
-    public bool TryAcquire(string processor)
+    public CircuitLease? TryAcquire(string processor)
     {
         if (!options.Value.Enabled)
         {
-            return true;
+            return new CircuitLease(processor, 0);
         }
 
         lock (circuits)
@@ -58,21 +71,20 @@ public sealed class ProcessorCircuitBreaker(IOptions<CircuitBreakerOptions> opti
             switch (circuit.State)
             {
                 case CircuitState.Closed:
-                    return true;
+                    return new CircuitLease(processor, circuit.Generation);
                 case CircuitState.Open when now >= circuit.OpenUntil:
                 // A trial that never reported back (its request died) does not keep the circuit half-open forever.
                 case CircuitState.HalfOpen when now >= circuit.OpenUntil:
-                    circuit.State = CircuitState.HalfOpen;
-                    circuit.OpenUntil = now + options.Value.OpenDuration;
-                    return true;
+                    circuit.ChangeTo(CircuitState.HalfOpen, openUntil: now + options.Value.OpenDuration);
+                    return new CircuitLease(processor, circuit.Generation);
                 default:
-                    return false;
+                    return null;
             }
         }
     }
 
     /// <summary>The processor answered (approved or declined): it works.</summary>
-    public void RecordSuccess(string processor)
+    public void RecordSuccess(CircuitLease lease)
     {
         if (!options.Value.Enabled)
         {
@@ -81,34 +93,22 @@ public sealed class ProcessorCircuitBreaker(IOptions<CircuitBreakerOptions> opti
 
         lock (circuits)
         {
-            var circuit = CircuitOf(processor);
-            circuit.State = CircuitState.Closed;
-            circuit.ConsecutiveFailures = 0;
-        }
-    }
-
-    /// <summary>The processor was unavailable, timed out or failed.</summary>
-    public void RecordFailure(string processor)
-    {
-        if (!options.Value.Enabled)
-        {
-            return;
-        }
-
-        lock (circuits)
-        {
-            var circuit = CircuitOf(processor);
-            circuit.ConsecutiveFailures++;
-            if (circuit.State == CircuitState.HalfOpen || circuit.ConsecutiveFailures >= options.Value.FailureThreshold)
+            var circuit = CircuitOf(lease.Processor);
+            if (lease.Generation != circuit.Generation)
             {
-                circuit.State = CircuitState.Open;
-                circuit.OpenUntil = timeProvider.GetUtcNow() + options.Value.OpenDuration;
+                return;
+            }
+
+            circuit.ConsecutiveFailures = 0;
+            if (circuit.State == CircuitState.HalfOpen)
+            {
+                circuit.ChangeTo(CircuitState.Closed, openUntil: default);
             }
         }
     }
 
-    /// <summary>An acquired attempt that will not be made after all: a half-open circuit gets its trial back.</summary>
-    public void Release(string processor)
+    /// <summary>The processor was unavailable, timed out or failed.</summary>
+    public void RecordFailure(CircuitLease lease)
     {
         if (!options.Value.Enabled)
         {
@@ -117,11 +117,34 @@ public sealed class ProcessorCircuitBreaker(IOptions<CircuitBreakerOptions> opti
 
         lock (circuits)
         {
-            var circuit = CircuitOf(processor);
-            if (circuit.State == CircuitState.HalfOpen)
+            var circuit = CircuitOf(lease.Processor);
+            if (lease.Generation != circuit.Generation)
             {
-                circuit.State = CircuitState.Open;
-                circuit.OpenUntil = timeProvider.GetUtcNow();
+                return;
+            }
+
+            circuit.ConsecutiveFailures++;
+            if (circuit.State == CircuitState.HalfOpen || circuit.ConsecutiveFailures >= options.Value.FailureThreshold)
+            {
+                circuit.ChangeTo(CircuitState.Open, openUntil: timeProvider.GetUtcNow() + options.Value.OpenDuration);
+            }
+        }
+    }
+
+    /// <summary>A lease that will not be used after all. Only the trial lease matters: its circuit lets the next payment try.</summary>
+    public void Release(CircuitLease lease)
+    {
+        if (!options.Value.Enabled)
+        {
+            return;
+        }
+
+        lock (circuits)
+        {
+            var circuit = CircuitOf(lease.Processor);
+            if (lease.Generation == circuit.Generation && circuit.State == CircuitState.HalfOpen)
+            {
+                circuit.ChangeTo(CircuitState.Open, openUntil: timeProvider.GetUtcNow());
             }
         }
     }
@@ -156,10 +179,20 @@ public sealed class ProcessorCircuitBreaker(IOptions<CircuitBreakerOptions> opti
 
     private sealed class Circuit
     {
-        public CircuitState State { get; set; } = CircuitState.Closed;
+        public CircuitState State { get; private set; } = CircuitState.Closed;
+
+        public long Generation { get; private set; }
 
         public int ConsecutiveFailures { get; set; }
 
-        public DateTimeOffset OpenUntil { get; set; }
+        public DateTimeOffset OpenUntil { get; private set; }
+
+        public void ChangeTo(CircuitState state, DateTimeOffset openUntil)
+        {
+            State = state;
+            OpenUntil = openUntil;
+            ConsecutiveFailures = 0;
+            Generation++;
+        }
     }
 }

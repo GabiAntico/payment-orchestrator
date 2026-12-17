@@ -52,7 +52,7 @@ public sealed class PaymentService(
         var first = NextAvailable(remaining, payment.Id);
         if (first is not null)
         {
-            payment.StartAttempt(first.Profile.Name, payment.CreatedAt);
+            payment.StartAttempt(first.Processor.Profile.Name, payment.CreatedAt);
         }
 
         var record = IdempotencyRecord.Start(merchantId, idempotencyKey, requestHash, payment.Id, payment.CreatedAt);
@@ -103,16 +103,17 @@ public sealed class PaymentService(
     /// was charged, so the next one is safe. Any other answer ends the route, because the customer may
     /// have been charged (docs/PRODUCT.md, "Failover"; D-025). Each new attempt is saved before its call.
     /// </summary>
-    /// <param name="processor">The first processor, whose attempt is already saved; null when none is available.</param>
+    /// <param name="candidate">The first processor, whose attempt is already saved; null when none is available.</param>
     /// <param name="remaining">The rest of the route, in order; processors whose circuit is open are skipped.</param>
     private async Task<RouteOutcome> AuthorizeAlongRouteAsync(
-        Payment payment, IPaymentProcessor? processor, Queue<IPaymentProcessor> remaining)
+        Payment payment, Candidate? candidate, Queue<IPaymentProcessor> remaining)
     {
         // No processor available (none accepts the currency, or every circuit is open): the same as
         // every processor being unavailable. Nothing is charged.
         AuthorizationResult? result = new(AuthorizationOutcome.Unavailable);
-        while (processor is not null)
+        while (candidate is not null)
         {
+            var processor = candidate.Processor;
             var request = new AuthorizationRequest(payment.ProcessorReference!.Value, payment.Amount, payment.PaymentMethodToken);
             result = await CallProcessorAsync<AuthorizationResult?>(
                 async token => await processor.AuthorizeAsync(request, token),
@@ -120,7 +121,7 @@ public sealed class PaymentService(
                 onError: null,
                 "authorization",
                 payment.Id);
-            RecordHealth(processor, result);
+            RecordHealth(candidate.Lease, result);
             payment.CompleteAttempt(
                 OutcomeOf(result),
                 result?.Outcome == AuthorizationOutcome.Declined ? DeclineReason(result.Reason) : null,
@@ -149,8 +150,8 @@ public sealed class PaymentService(
                 "Processor {Processor} was unavailable for payment {PaymentId}; failing over to {Next}.",
                 processor.Profile.Name,
                 payment.Id,
-                next.Profile.Name);
-            payment.StartAttempt(next.Profile.Name, now);
+                next.Processor.Profile.Name);
+            payment.StartAttempt(next.Processor.Profile.Name, now);
             try
             {
                 // The previous attempt's outcome and the new attempt, before the new call.
@@ -162,20 +163,20 @@ public sealed class PaymentService(
                 return new(result, RecoveredByRetry: true);
             }
 
-            processor = next;
+            candidate = next;
         }
 
         return new(result, RecoveredByRetry: false);
     }
 
     // The next processor of the route whose circuit lets an attempt through (D-026).
-    private IPaymentProcessor? NextAvailable(Queue<IPaymentProcessor> remaining, Guid paymentId)
+    private Candidate? NextAvailable(Queue<IPaymentProcessor> remaining, Guid paymentId)
     {
         while (remaining.TryDequeue(out var processor))
         {
-            if (circuitBreaker.TryAcquire(processor.Profile.Name))
+            if (circuitBreaker.TryAcquire(processor.Profile.Name) is { } lease)
             {
-                return processor;
+                return new(processor, lease);
             }
 
             logger.LogInformation(
@@ -186,25 +187,28 @@ public sealed class PaymentService(
     }
 
     // An answer, even a decline, means the processor works; anything else counts against it.
-    private void RecordHealth(IPaymentProcessor processor, AuthorizationResult? result)
+    private void RecordHealth(CircuitLease lease, AuthorizationResult? result)
     {
         if (result?.Outcome is AuthorizationOutcome.Approved or AuthorizationOutcome.Declined)
         {
-            circuitBreaker.RecordSuccess(processor.Profile.Name);
+            circuitBreaker.RecordSuccess(lease);
         }
         else
         {
-            circuitBreaker.RecordFailure(processor.Profile.Name);
+            circuitBreaker.RecordFailure(lease);
         }
     }
 
-    private void ReleaseIfAcquired(IPaymentProcessor? processor)
+    private void ReleaseIfAcquired(Candidate? candidate)
     {
-        if (processor is not null)
+        if (candidate is not null)
         {
-            circuitBreaker.Release(processor.Profile.Name);
+            circuitBreaker.Release(candidate.Lease);
         }
     }
+
+    /// <summary>A processor of the route, with its circuit's lease for this attempt (D-026).</summary>
+    private sealed record Candidate(IPaymentProcessor Processor, CircuitLease Lease);
 
     /// <param name="LastAnswer">The last processor's answer: null for none at all, Unavailable for an empty route.</param>
     /// <param name="RecoveredByRetry">A retry recovered the payment as abandoned while failing over (D-019).</param>
