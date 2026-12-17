@@ -217,3 +217,20 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Reason:** a refund is money going back; a retry, or two refunds at once, must never return more than was collected.
 - **Rejected alternative:** saving a pending refund before calling the processor, as payment creation does (D-019). Refunds need no such state: the payment already exists, so nothing is lost if the request dies before saving, and the key sent to the processor makes the retry safe.
 - **Follow-ups:** a refund the processor made whose confirmation is never retried by the merchant is not recorded here; reconciliation (plan PR 12) reports it.
+
+## D-022 — Authorization expiry job
+
+- **Status:** Accepted · 2026-12-17
+- **Decision:**
+  - A `BackgroundService` in the API, `AuthorizationExpiryJob`, marks `Expired` the Authorized payments authorized 7 days ago or more. It runs at startup and then on a `PeriodicTimer` (`AuthorizationExpiry:Interval`, 15 minutes by default). It can be turned off (`AuthorizationExpiry:Enabled`).
+  - It reads due payments in pages (`BatchSize`, 100 by default; index on `Status, AuthorizedAt`), with keyset paging on `(AuthorizedAt, Id)`: each page starts after the last payment read. It expires each one in its own scope and transaction, and checks the payment again before expiring it.
+  - **One failure never blocks the rest:** a payment that fails (a deadlock, a timeout) is logged with its id and retried at the next run, and the run goes on. Because of the keyset paging, payments that keep failing can never fill every page and hide the ones behind them.
+  - **No processor call:** processors release an expired authorization's funds themselves. The status records what already happened.
+  - **Races:** a capture or void that saves first wins. The job's save then hits the payment's version (D-020) and skips that payment. Two API instances running the job at once are safe for the same reason: one of them expires each payment.
+  - The job and the API share one clock (`TimeProvider`), so tests move it forward 7 days instead of waiting.
+- **Reason:** without the job, an uncaptured authorization would show `Authorized` forever. Merchants and reconciliation would read it as money that can still be collected. The domain already refused a late capture (D-020); this makes the status true too.
+- **Rejected alternatives:**
+  - A separate worker process: one more deployable for a small job. The code is isolated, so moving it out later is easy.
+  - A scheduler library such as Hangfire or Quartz: no need for its storage, dashboard or cron expressions here.
+  - Expiring on read: GET would change data, and payments nobody reads would never expire.
+- **Follow-ups:** with many instances, a lease (a database lock) would keep a single runner instead of letting them race safely.

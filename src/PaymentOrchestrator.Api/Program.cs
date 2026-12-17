@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using PaymentOrchestrator.Api.Authentication;
 using PaymentOrchestrator.Api.Errors;
+using PaymentOrchestrator.Api.Jobs;
 using PaymentOrchestrator.Api.Middleware;
 using PaymentOrchestrator.Api.OpenApi;
 using PaymentOrchestrator.Api.RateLimiting;
@@ -45,6 +46,9 @@ builder.Services.AddAuthentication(ApiKeyAuthentication.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthentication.SchemeName, configureOptions: null);
 builder.Services.AddAuthorization();
 builder.Services.AddApiRateLimiting(builder.Configuration);
+
+// Expires the authorizations not captured within 7 days (D-022).
+builder.Services.AddAuthorizationExpiryJob(builder.Configuration);
 
 // Readiness checks the dependencies needed to serve requests; liveness checks nothing (D-014).
 builder.Services.AddHealthChecks()

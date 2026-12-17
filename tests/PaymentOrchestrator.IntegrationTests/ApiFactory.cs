@@ -45,6 +45,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // way. RateLimitingTests sets its own limits.
         builder.UseSetting("RateLimiting:Anonymous:PermitLimit", "10000");
         builder.UseSetting("RateLimiting:Merchant:PermitLimit", "10000");
+
+        // The expiry job looks at every merchant's payments: AuthorizationExpiryTests runs it on demand.
+        builder.UseSetting("AuthorizationExpiry:Enabled", "false");
     }
 
     public override async ValueTask DisposeAsync()

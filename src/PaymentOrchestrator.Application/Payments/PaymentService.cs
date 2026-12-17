@@ -150,6 +150,43 @@ public sealed class PaymentService(
         return new(RefundPaymentStatus.Created, payment, refund);
     }
 
+    /// <summary>
+    /// Authorized payments whose authorization is due to expire now, oldest first, one page at a time:
+    /// pass the last one of a page as <paramref name="after"/> for the next.
+    /// </summary>
+    public Task<IReadOnlyList<DueAuthorization>> FindDueAuthorizationsAsync(
+        DueAuthorization? after, int limit, CancellationToken cancellationToken) =>
+        payments.FindAuthorizedBeforeAsync(
+            timeProvider.GetUtcNow() - Payment.AuthorizationLifetime, after, limit, cancellationToken);
+
+    /// <summary>
+    /// Expires an authorization that was not captured in time. No processor call: processors release
+    /// the funds of an expired authorization themselves. False when the payment no longer needs it.
+    /// </summary>
+    public async Task<bool> ExpireAsync(DueAuthorization reference, CancellationToken cancellationToken)
+    {
+        var payment = await payments.FindForUpdateAsync(reference.MerchantId, reference.PaymentId, cancellationToken);
+        var now = timeProvider.GetUtcNow();
+        if (payment is not { Status: PaymentStatus.Authorized } || now < payment.AuthorizationExpiresAt)
+        {
+            return false;
+        }
+
+        payment.Expire(now);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (ConcurrencyConflictException)
+        {
+            // Changed since it was read: captured or voided just in time, or expired by another
+            // instance of the job. Either way it is no longer this job's.
+            return false;
+        }
+
+        return true;
+    }
+
     private async Task<RefundPaymentResult> ReplayRefundAsync(
         Guid merchantId, Guid paymentId, Guid refundId, CancellationToken cancellationToken)
     {

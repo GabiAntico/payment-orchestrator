@@ -15,6 +15,28 @@ internal sealed class PaymentRepository(PaymentOrchestratorDbContext context) : 
     public Task<Payment?> FindForUpdateAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
         Query(merchantId, paymentId).FirstOrDefaultAsync(cancellationToken);
 
+    // Keyset paging on (AuthorizedAt, Id), served by the (Status, AuthorizedAt) index: each page starts
+    // after the previous one, so payments that could not be expired never hide the ones behind them.
+    public async Task<IReadOnlyList<DueAuthorization>> FindAuthorizedBeforeAsync(
+        DateTimeOffset authorizedBefore, DueAuthorization? after, int limit, CancellationToken cancellationToken)
+    {
+        var due = context.Set<Payment>()
+            .Where(payment => payment.Status == PaymentStatus.Authorized && payment.AuthorizedAt <= authorizedBefore);
+        if (after is not null)
+        {
+            due = due.Where(payment =>
+                payment.AuthorizedAt > after.AuthorizedAt
+                || (payment.AuthorizedAt == after.AuthorizedAt && payment.Id.CompareTo(after.PaymentId) > 0));
+        }
+
+        return await due
+            .OrderBy(payment => payment.AuthorizedAt)
+            .ThenBy(payment => payment.Id)
+            .Take(limit)
+            .Select(payment => new DueAuthorization(payment.MerchantId, payment.Id, payment.AuthorizedAt!.Value))
+            .ToListAsync(cancellationToken);
+    }
+
     // Filtered by merchant as well as by id: another merchant's payment is "not found". Refunds are
     // part of the payment: the refundable amount depends on them.
     private IQueryable<Payment> Query(Guid merchantId, Guid paymentId) =>
