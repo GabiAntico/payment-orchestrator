@@ -1,5 +1,11 @@
+using FluentValidation;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using PaymentOrchestrator.Api.Authentication;
 using PaymentOrchestrator.Api.Middleware;
+using PaymentOrchestrator.Api.OpenApi;
+using PaymentOrchestrator.Api.Validation;
+using PaymentOrchestrator.Application;
 using PaymentOrchestrator.Infrastructure;
 using PaymentOrchestrator.Infrastructure.Persistence;
 using Scalar.AspNetCore;
@@ -8,9 +14,27 @@ const string ReadinessTag = "ready";
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers();
-builder.Services.AddOpenApi();
+builder.Services.AddControllers(options =>
+{
+    // FluentValidation is the single source of request validation rules (D-016).
+    options.Filters.Add<ValidationFilter>();
+    options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+});
+builder.Services.AddValidatorsFromAssemblyContaining<Program>();
+
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer<ApiKeySecurityTransformer>();
+    options.AddOperationTransformer<ApiKeySecurityTransformer>();
+});
+
+builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
+
+// Merchants authenticate with an API key (D-016).
+builder.Services.AddAuthentication(ApiKeyAuthentication.SchemeName)
+    .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthentication.SchemeName, configureOptions: null);
+builder.Services.AddAuthorization();
 
 // Readiness checks the dependencies needed to serve requests; liveness checks nothing (D-014).
 builder.Services.AddHealthChecks()
@@ -41,8 +65,11 @@ app.UseMiddleware<CorrelationIdMiddleware>();
 // Unhandled exceptions → 500 problem details, without leaking exception details.
 app.UseExceptionHandler();
 
-// Empty error responses (404, 405…) → problem details too.
+// Empty error responses (401, 404, 405…) → problem details too.
 app.UseStatusCodePages();
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 // API documentation is public in every environment: it is a demo API (D-011).
 app.MapOpenApi();
@@ -52,6 +79,8 @@ app.MapScalarApiReference();
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 // Readiness: the API can serve requests (the database answers).
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadinessTag) });
-app.MapControllers();
+
+// Secure by default: every API endpoint needs a merchant unless it is marked [AllowAnonymous].
+app.MapControllers().RequireAuthorization();
 
 await app.RunAsync();

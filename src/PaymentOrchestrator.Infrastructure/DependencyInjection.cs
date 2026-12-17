@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using PaymentOrchestrator.Application.Abstractions;
+using PaymentOrchestrator.Application.Merchants;
+using PaymentOrchestrator.Infrastructure.Merchants;
 using PaymentOrchestrator.Infrastructure.Persistence;
 using PaymentOrchestrator.Infrastructure.Persistence.Postgres;
 using PaymentOrchestrator.Infrastructure.Persistence.SqlServer;
@@ -50,6 +53,9 @@ public static class DependencyInjection
                     options => options.UseNpgsql(connectionString));
                 break;
         }
+
+        services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<PaymentOrchestratorDbContext>());
+        services.AddScoped<IMerchantRepository, MerchantRepository>();
 
         return services;
     }
