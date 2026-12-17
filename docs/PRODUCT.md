@@ -39,9 +39,10 @@ Outcomes are deterministic for a given test token, so tests and demos are repeat
 | `tok_declined_insufficient_funds` | Declined, reason `insufficient_funds`                |
 | `tok_declined_card_blocked`       | Declined, reason `card_blocked`                      |
 | `tok_processor_unavailable`       | Unavailable before processing: nothing was charged   |
-| `tok_processor_timeout`           | Timeout: it may have charged                         |
+| `tok_processor_timeout`           | Timeout, but the processor did authorize it: the status query resolves it to `Authorized` |
+| `tok_processor_timeout_not_processed` | Timeout, and the processor never processed it: the status query resolves it to `Failed` |
 | `tok_alpha_unavailable` (or `bravo`, `charlie`) | Unavailable at that processor only: the next one approves (failover) |
-| `tok_alpha_timeout` (or `bravo`, `charlie`)     | Timeout at that processor only: the payment stays `Unknown` |
+| `tok_alpha_timeout` (or `bravo`, `charlie`)     | Timeout at that processor only, which did authorize it: `Unknown`, then resolved to `Authorized` |
 | Any other token (`tok_approved`)  | Approved                                             |
 
 ## Money
@@ -126,6 +127,19 @@ Every call to a processor is recorded as a **payment attempt** (processor, outco
 
 Failing over after a timeout is the classic double-charge bug: the first processor may have approved the payment even though its answer never arrived.
 
+### Resolving `Unknown` payments
+
+A background job asks the processor what it did with each `Unknown` payment, by the id of its latest attempt (D-027). It runs every minute and asks about a payment from one minute after its last change.
+
+| The processor says          | The payment becomes                                                                 |
+| --------------------------- | ----------------------------------------------------------------------------------- |
+| Approved                    | `Authorized`, counted from when its latest attempt started, so it never expires later than at the processor. |
+| Declined                    | `Declined`, with the issuer's reason.                                               |
+| Never processed (not found) | `Failed` (`not_processed`), but only 10 minutes after the attempt started: before that, the request may still be on its way. |
+| Still processing, no answer, or its circuit is open | Stays `Unknown`: asked again at the next run.                     |
+
+A payment that stays `Unknown` is also resolved by reconciliation, with the processor's settlement file.
+
 ## Webhooks
 
 Every state change writes an event to an **outbox** table in the same database transaction as the change. A background service delivers the events to the merchant's webhook URL:
@@ -145,7 +159,7 @@ Every simulated processor publishes a daily **settlement file** (CSV): processor
 | Fee mismatch                 | The processor charged a different fee than its agreed rate.          |
 | Status mismatch              | For example, refunded on one side and captured on the other.         |
 
-Reconciliation also resolves payments left in `Unknown`. The simulator injects a few discrepancies on purpose, so the demo has something to find.
+Reconciliation also resolves payments still left in `Unknown` after the status queries. The simulator injects a few discrepancies on purpose, so the demo has something to find.
 
 ## Merchants
 

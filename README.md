@@ -31,6 +31,7 @@ docker compose up --build
 7. Call `PUT /api/v1/routing-rules` with `{ "rules": [{ "currency": "USD", "minAmount": 50000, "processors": ["bravo", "charlie"] }] }`. A new USD payment of 500.00 or more then shows `"processor": "bravo"`; smaller ones still go to `alpha`, the cheapest. `GET /api/v1/processors` lists the processors.
 8. Create a payment with the token `tok_alpha_unavailable`: alpha is down, so it fails over to charlie, and `attempts` shows both calls. With `tok_alpha_timeout` it stays `Unknown` instead: alpha may have charged, so no other processor is tried.
 9. Create 5 payments with `tok_alpha_unavailable`: `GET /api/v1/processors` then shows alpha's circuit `Open`, and new payments go straight to charlie, with a single attempt. After 30 seconds the next payment tries alpha again.
+10. Create a payment with `tok_processor_timeout`: it is `Unknown`. About a minute later the resolution job asks the processor, which did authorize it, and the payment becomes `Authorized`. With `tok_processor_timeout_not_processed` it becomes `Failed` after 10 minutes.
 
 ## License
 
