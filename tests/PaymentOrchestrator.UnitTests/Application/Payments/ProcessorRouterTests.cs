@@ -1,5 +1,6 @@
 using PaymentOrchestrator.Application.Payments;
 using PaymentOrchestrator.Domain.Common;
+using PaymentOrchestrator.Domain.Routing;
 using Shouldly;
 
 namespace PaymentOrchestrator.UnitTests.Application.Payments;
@@ -62,6 +63,30 @@ public class ProcessorRouterTests
     public void Equal_fees_are_ordered_by_name_so_routing_is_repeatable() =>
         Names(Router(Profile("b", 100, [Currency.USD]), Profile("a", 100, [Currency.USD])).Route(new Money(1000, Currency.USD)))
             .ShouldBe(["a", "b"]);
+
+    [Fact]
+    public void A_matching_rule_sets_the_route_in_its_own_order_even_if_it_costs_more()
+    {
+        var rule = RoutingRule.Create(Currency.USD, null, null, ["bravo", "charlie"]);
+
+        Names(Router(Alpha, Bravo, Charlie).Route(new Money(10_000, Currency.USD), rule)).ShouldBe(["bravo", "charlie"]);
+    }
+
+    [Fact]
+    public void Processors_of_a_rule_that_are_gone_or_do_not_accept_the_currency_are_skipped()
+    {
+        var rule = RoutingRule.Create(null, null, null, ["removed", "charlie", "bravo"]);
+
+        Names(Router(Alpha, Bravo, Charlie).Route(new Money(10_000, Currency.ARS), rule)).ShouldBe(["bravo"]);
+    }
+
+    [Fact]
+    public void When_no_processor_of_the_rule_can_take_the_payment_the_default_route_is_used()
+    {
+        var rule = RoutingRule.Create(null, null, null, ["charlie"]);
+
+        Names(Router(Alpha, Bravo, Charlie).Route(new Money(10_000, Currency.ARS), rule)).ShouldBe(["alpha", "bravo"]);
+    }
 
     [Fact]
     public void A_route_is_empty_when_no_processor_accepts_the_currency() =>

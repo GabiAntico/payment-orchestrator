@@ -17,7 +17,7 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217194003_AddPaymentProcessor";
+    public override string LastMigrationId => "20261217202137_AddRoutingRules";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -213,6 +213,41 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("PaymentRefunds");
             });
 
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Routing.MerchantRouting", b =>
+            {
+                b.Property<Guid>("MerchantId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer");
+
+                b.ComplexCollection(typeof(List<Dictionary<string, object>>), "rules", "PaymentOrchestrator.Domain.Routing.MerchantRouting.rules#RoutingRule", b1 =>
+                    {
+                        b1.IsRequired();
+
+                        b1.Property<int?>("Currency");
+
+                        b1.Property<long?>("MaxAmount");
+
+                        b1.Property<long?>("MinAmount");
+
+                        b1.PrimitiveCollection<string>("Processors")
+                            .IsRequired();
+
+                        b1
+                            .ToJson("Rules")
+                            .HasColumnType("jsonb");
+                    });
+
+                b.HasKey("MerchantId");
+
+                b.ToTable("MerchantRoutings");
+            });
+
         modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.IdempotencyRecord", b =>
             {
                 b.HasOne("PaymentOrchestrator.Domain.Merchants.Merchant", null)
@@ -247,6 +282,15 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("PaymentOrchestrator.Domain.Payments.Payment", null)
                     .WithMany("Refunds")
                     .HasForeignKey("PaymentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Routing.MerchantRouting", b =>
+            {
+                b.HasOne("PaymentOrchestrator.Domain.Merchants.Merchant", null)
+                    .WithOne()
+                    .HasForeignKey("PaymentOrchestrator.Domain.Routing.MerchantRouting", "MerchantId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

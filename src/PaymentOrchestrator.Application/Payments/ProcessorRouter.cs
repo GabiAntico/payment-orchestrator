@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using System.Text.RegularExpressions;
 using PaymentOrchestrator.Domain.Common;
 using PaymentOrchestrator.Domain.Payments;
+using PaymentOrchestrator.Domain.Routing;
 
 namespace PaymentOrchestrator.Application.Payments;
 
@@ -48,17 +49,40 @@ public sealed partial class ProcessorRouter
         [.. processors.Values.Select(processor => processor.Profile).OrderBy(profile => profile.Name, StringComparer.Ordinal)];
 
     /// <summary>
-    /// The processors to try for a new payment, in order: those that accept its currency, cheapest for its
-    /// amount first (docs/PRODUCT.md, "Routing"). Empty when none accepts the currency.
+    /// The processors to try for a new payment, in order (docs/PRODUCT.md, "Routing"). With a matching
+    /// <paramref name="rule"/>, its processors that are configured and accept the currency, in the rule's
+    /// order. Otherwise, or when none of them can take it, the default route: every processor that accepts
+    /// the currency, cheapest for the amount first. Empty when none accepts the currency.
     /// </summary>
-    public IReadOnlyList<IPaymentProcessor> Route(Money amount) =>
+    public IReadOnlyList<IPaymentProcessor> Route(Money amount, RoutingRule? rule = null)
+    {
+        if (rule is not null)
+        {
+            // A processor of the rule may have been removed since: a payment is never lost to stale rules.
+            IReadOnlyList<IPaymentProcessor> chosen =
+            [
+                .. rule.Processors
+                    .Select(Find)
+                    .OfType<IPaymentProcessor>()
+                    .Where(processor => processor.Profile.Supports(amount.Currency)),
+            ];
+            if (chosen.Count > 0)
+            {
+                return chosen;
+            }
+        }
+
+        return DefaultRoute(amount);
+    }
+
+    /// <summary>The processor with this name, or null if it is no longer configured.</summary>
+    public IPaymentProcessor? Find(string name) => processors.GetValueOrDefault(name);
+
+    private IReadOnlyList<IPaymentProcessor> DefaultRoute(Money amount) =>
         [.. processors.Values
             .Where(processor => processor.Profile.Supports(amount.Currency))
             .OrderBy(processor => processor.Profile.Fee(amount).Amount)
             .ThenBy(processor => processor.Profile.Name, StringComparer.Ordinal)];
-
-    /// <summary>The processor with this name, or null if it is no longer configured.</summary>
-    public IPaymentProcessor? Find(string name) => processors.GetValueOrDefault(name);
 
     [GeneratedRegex("^[a-z0-9-]{1,20}$")]
     private static partial Regex ValidName();

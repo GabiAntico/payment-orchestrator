@@ -19,4 +19,10 @@ public static class DomainErrorCodes
     public const string AuthorizationExpired = "payment.authorization_expired";
     public const string AuthorizationNotYetExpired = "payment.authorization_not_yet_expired";
     public const string RefundExceedsCapturedAmount = "payment.refund_exceeds_captured_amount";
+    public const string InvalidRoutingProcessors = "routing.invalid_processors";
+    public const string InvalidAmountRange = "routing.invalid_amount_range";
+    public const string AmountRangeNeedsCurrency = "routing.amount_range_needs_currency";
+    public const string TooManyRoutingRules = "routing.too_many_rules";
+    public const string UnknownProcessor = "routing.unknown_processor";
+    public const string ProcessorDoesNotAcceptCurrency = "routing.processor_does_not_accept_currency";
 }

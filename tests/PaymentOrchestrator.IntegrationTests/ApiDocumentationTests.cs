@@ -44,5 +44,11 @@ public class ApiDocumentationTests(ApiFactory factory)
 
         var currency = document.GetProperty("components").GetProperty("schemas").GetProperty("Currency");
         currency.GetProperty("enum").EnumerateArray().Select(value => value.GetString()).ShouldBe(["ARS", "USD"]);
+
+        // A routing rule's currency is optional: null or a Currency, without making Currency itself nullable.
+        var ruleCurrency = document.GetProperty("components").GetProperty("schemas").GetProperty("RoutingRuleDto")
+            .GetProperty("properties").GetProperty("currency").GetProperty("oneOf").EnumerateArray()
+            .Select(option => option.TryGetProperty("$ref", out var reference) ? reference.GetString() : option.GetProperty("type").GetString());
+        ruleCurrency.ShouldBe(["null", "#/components/schemas/Currency"], ignoreOrder: true);
     }
 }
