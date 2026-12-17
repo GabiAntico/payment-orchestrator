@@ -57,10 +57,11 @@ stateDiagram-v2
     Authorized --> Expired: not captured in 7 days
     Captured --> PartiallyRefunded
     Captured --> Refunded
+    PartiallyRefunded --> PartiallyRefunded: another partial refund
     PartiallyRefunded --> Refunded
 ```
 
-- The state machine lives in the domain. An invalid transition fails with a clear error and changes nothing.
+- The state machine lives in the domain. An invalid transition fails with a clear error and changes nothing. Every broken rule has a stable error code (for example `payment.invalid_transition`, `payment.refund_exceeds_captured_amount`), so clients can react to it.
 - **Capture is total** (partial capture is out of scope). **Refunds can be partial**, and the sum of refunds can never exceed the captured amount.
 - An authorization that is not captured within **7 days** expires.
 

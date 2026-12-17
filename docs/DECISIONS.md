@@ -159,3 +159,17 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Known limits:**
   - Counters live in each instance's memory: with several instances, each one allows the full budget. A shared store (Redis) would be needed then.
   - Behind the hosting platform's proxy, the client IP comes from `X-Forwarded-For`, which the API must be configured to trust (forwarded headers); otherwise every anonymous caller shares the proxy's address. This is set up with the deploy.
+
+## D-018 — Money and the payment state machine in the domain
+
+- **Status:** Accepted · 2026-12-17
+- **Decision:**
+  - **`Money`** is an immutable value type: a `long` amount of minor units and a `Currency`. Amounts are never negative. Adding, subtracting or comparing different currencies throws; nothing is converted. Additions are `checked`, so an overflow throws instead of wrapping around.
+  - **`Currency`** is an enum whose values are the ISO 4217 numeric codes (`ARS = 32`, `USD = 840`), so the default value 0 is not a currency and is rejected.
+  - **The state machine is one transition table** in `Payment` (from each status, the statuses it can move to). Every public method checks the table, and its own rules (expiry, refundable amount), before changing anything, so a rejected action leaves the payment untouched. The unit tests write the expected table out separately and try every action from every status.
+  - **Business rule violations** throw `DomainException` with a stable code (`DomainErrorCodes`), which the API will map to error responses. Programming errors (a missing merchant id, a blank token) throw the standard argument exceptions.
+  - **Ids** are version 7 GUIDs created by the domain, like merchants (D-016).
+- **Reason:** money and payment status are where a payments system cannot be wrong. Keeping them in plain C#, with no framework, makes every rule testable in milliseconds.
+- **Rejected alternatives:**
+  - `decimal` amounts: exact, but they allow fractions of a cent and every caller must round. Minor units make an invalid amount impossible to represent.
+  - A state machine library (Stateless): more indirection than a table of ten statuses needs.
