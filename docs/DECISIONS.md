@@ -234,3 +234,22 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - A scheduler library such as Hangfire or Quartz: no need for its storage, dashboard or cron expressions here.
   - Expiring on read: GET would change data, and payments nobody reads would never expire.
 - **Follow-ups:** with many instances, a lease (a database lock) would keep a single runner instead of letting them race safely.
+
+## D-023 — Several processors and default routing
+
+- **Status:** Accepted · 2026-12-17
+- **Decision:**
+  - Three simulated processors are registered as `IPaymentProcessor`: `alpha`, `bravo` and `charlie` (docs/PRODUCT.md). Each one has a **profile**: a stable name, the currencies it accepts, and its fee (basis points plus an optional fixed fee per currency).
+  - `ProcessorRouter` knows them all. It rejects invalid or repeated names when it is built.
+    - **Route a new payment:** the processors that accept its currency, cheapest first for its amount, ties by name so routing is repeatable. Fees are compared for the actual amount, because a fixed fee weighs on small payments only.
+    - **Find by name** the processor a payment was sent to.
+  - The payment stores its **processor** (`Payment.RouteTo`, only while Pending). Capture, void and refund always go to that processor, never to today's route: the authorization lives at that processor, and another one does not know it.
+  - No processor accepts the currency → the payment is `Failed` (`no_processor_available`) without calling any processor.
+  - The payment's processor is no longer configured → capture, void and refund answer `503`, and nothing changes.
+  - The migration sets `alpha` on existing payments: they all went to the only processor there was.
+  - `GET /api/v1/processors` lists the profiles. Merchants need the names to write routing rules (plan PR 9b).
+- **Reason:** choosing the processor per payment is what an orchestrator is for. Storing it on the payment keeps every later operation, and reconciliation, tied to the processor that holds the money.
+- **Rejected alternative:** choosing the processor again for every operation. A capture sent to a processor that never authorized the payment fails, or worse, collects a different authorization.
+- **Follow-ups:**
+  - Per-merchant routing rules (plan PR 9b).
+  - Trying the next processor of the route when one is unavailable, and recording each attempt (plan PR 10).
