@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -15,12 +16,18 @@ const string ReadinessTag = "ready";
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Enums travel by name ("USD", "Authorized"), never by number: 840 is not a currency a client should send.
+var enumsByName = new JsonStringEnumConverter(allowIntegerValues: false);
+
 builder.Services.AddControllers(options =>
 {
     // FluentValidation is the single source of request validation rules (D-016).
     options.Filters.Add<ValidationFilter>();
     options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
-});
+})
+    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(enumsByName));
+// The OpenAPI document is generated from these options, not from the MVC ones above.
+builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(enumsByName));
 builder.Services.AddValidatorsFromAssemblyContaining<Program>();
 
 builder.Services.AddOpenApi(options =>

@@ -30,4 +30,19 @@ public class ApiDocumentationTests(ApiFactory factory)
         merchants.GetProperty("/api/v1/merchants").GetProperty("post").TryGetProperty("security", out _).ShouldBeFalse();
         merchants.GetProperty("/api/v1/merchants/me").GetProperty("get").GetProperty("security").GetArrayLength().ShouldBe(1);
     }
+
+    [Fact]
+    public async Task Document_shows_the_idempotency_key_header_and_enums_by_name()
+    {
+        var json = await factory.CreateClient().GetStringAsync("/openapi/v1.json", TestContext.Current.CancellationToken);
+        var document = JsonDocument.Parse(json).RootElement;
+
+        var create = document.GetProperty("paths").GetProperty("/api/v1/payments").GetProperty("post");
+        create.GetProperty("parameters").EnumerateArray()
+            .ShouldContain(parameter => parameter.GetProperty("name").GetString() == "Idempotency-Key"
+                && parameter.GetProperty("in").GetString() == "header");
+
+        var currency = document.GetProperty("components").GetProperty("schemas").GetProperty("Currency");
+        currency.GetProperty("enum").EnumerateArray().Select(value => value.GetString()).ShouldBe(["ARS", "USD"]);
+    }
 }

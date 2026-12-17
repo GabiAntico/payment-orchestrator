@@ -9,6 +9,7 @@ using PaymentOrchestrator.Infrastructure.Payments;
 using PaymentOrchestrator.Infrastructure.Persistence;
 using PaymentOrchestrator.Infrastructure.Persistence.Postgres;
 using PaymentOrchestrator.Infrastructure.Persistence.SqlServer;
+using PaymentOrchestrator.Infrastructure.Processors;
 
 namespace PaymentOrchestrator.Infrastructure;
 
@@ -60,6 +61,7 @@ public static class DependencyInjection
         services.AddScoped<IMerchantRepository, MerchantRepository>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IIdempotencyRecordRepository, IdempotencyRecordRepository>();
+        services.AddSingleton<IPaymentProcessor, SimulatedProcessor>();
 
         return services;
     }
