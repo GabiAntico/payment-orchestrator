@@ -61,7 +61,10 @@ public static class DependencyInjection
         services.AddScoped<IMerchantRepository, MerchantRepository>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IIdempotencyRecordRepository, IdempotencyRecordRepository>();
-        services.AddSingleton<IPaymentProcessor, SimulatedProcessor>();
+        foreach (var profile in SimulatedProcessors.All)
+        {
+            services.AddSingleton<IPaymentProcessor>(new SimulatedProcessor(profile));
+        }
 
         return services;
     }

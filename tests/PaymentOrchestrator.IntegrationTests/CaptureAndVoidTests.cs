@@ -86,7 +86,7 @@ public class CaptureAndVoidTests(ApiFactory factory)
         var client = await factory.MerchantClientAsync();
         var payment = await client.CreatePaymentAsync();
         await using var unavailable = factory.WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services => services.AddSingleton<IPaymentProcessor, UnconfirmingProcessor>()));
+            builder.ConfigureTestServices(services => services.UseOnlyProcessors(new UnconfirmingProcessor())));
         var sameMerchantOnUnavailable = unavailable.CreateClient();
         sameMerchantOnUnavailable.DefaultRequestHeaders.Add(
             ApiKeyAuthentication.HeaderName, client.DefaultRequestHeaders.GetValues(ApiKeyAuthentication.HeaderName));
@@ -145,6 +145,9 @@ public class CaptureAndVoidTests(ApiFactory factory)
     // Approves authorizations but never confirms a capture or a void, like a processor that is down.
     private sealed class UnconfirmingProcessor : IPaymentProcessor
     {
+        // Stands in for the processor that authorized the payment.
+        public ProcessorProfile Profile { get; } = TestProcessors.Profile(TestProcessors.DefaultProcessor);
+
         public Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken) =>
             Task.FromResult(new AuthorizationResult(AuthorizationOutcome.Approved));
 

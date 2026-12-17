@@ -54,7 +54,7 @@ public class ProcessorFailureTests(ApiFactory factory)
         var processor = new SilentProcessor();
         await using var api = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
-            services.AddSingleton<IPaymentProcessor>(processor);
+            services.UseOnlyProcessors(processor);
             services.AddSingleton<TimeProvider>(time);
         }));
         var client = await MerchantClientAsync(api);
@@ -117,7 +117,7 @@ public class ProcessorFailureTests(ApiFactory factory)
 
     private WebApplicationFactory<Program> WithProcessor(IPaymentProcessor processor) =>
         factory.WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services => services.AddSingleton(processor)));
+            builder.ConfigureTestServices(services => services.UseOnlyProcessors(processor)));
 
     private static async Task<HttpClient> MerchantClientAsync(WebApplicationFactory<Program> api)
     {
@@ -143,6 +143,8 @@ public class ProcessorFailureTests(ApiFactory factory)
 
     private sealed class FailingProcessor : IPaymentProcessor
     {
+        public ProcessorProfile Profile { get; } = TestProcessors.Profile("test");
+
         public Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken) =>
             throw new HttpRequestException("The connection was reset after the request was sent.");
 
@@ -159,6 +161,8 @@ public class ProcessorFailureTests(ApiFactory factory)
     // Never answers and ignores the cancellation, like a stuck connection.
     private sealed class SilentProcessor : IPaymentProcessor
     {
+        public ProcessorProfile Profile { get; } = TestProcessors.Profile("test");
+
         public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken)
@@ -179,6 +183,8 @@ public class ProcessorFailureTests(ApiFactory factory)
 
     private sealed class AnsweringProcessor(AuthorizationResult result) : IPaymentProcessor
     {
+        public ProcessorProfile Profile { get; } = TestProcessors.Profile("test");
+
         public Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken) =>
             Task.FromResult(result);
 

@@ -29,7 +29,7 @@ Real processors are out of scope, so the orchestrator talks to simulated ones be
 | Processor   | Currencies | Fee           | Behavior                                                         |
 | ----------- | ---------- | ------------- | ---------------------------------------------------------------- |
 | **Alpha**   | ARS, USD   | 1.9 %         | Cheapest, but unreliable: is unavailable or times out now and then. |
-| **Bravo**   | ARS, USD   | 2.9 % + fixed | Expensive and reliable.                                          |
+| **Bravo**   | ARS, USD   | 2.9 % + 0.30 USD or 250 ARS | Expensive and reliable.                                          |
 | **Charlie** | USD only   | 2.4 %         | Mid price, only for USD.                                         |
 
 Outcomes are deterministic for a given test token, so tests and demos are repeatable. Failure rates can be configured to show failover live.
@@ -92,6 +92,8 @@ The orchestrator also sends its own id to the processor as the processor's idemp
 ## Routing
 
 Each payment is routed by the merchant's **routing rules**, evaluated in order. A rule has conditions (currency, amount range) and an ordered list of processors. Without a matching rule, the default is: processors that support the currency, cheapest first.
+
+The processor a payment is sent to is stored on it (`processor` in the API): only that processor captures, voids and refunds it, even if routing would choose another one today. `GET /api/v1/processors` lists the processors, their currencies and fees. Until routing rules exist (plan PR 9b), every payment takes the default route, whose first processor is tried; failover to the next one is plan PR 10 (D-023).
 
 A **circuit breaker** per processor skips a processor that keeps failing, for a short cool-down, instead of making every payment wait for it to time out.
 

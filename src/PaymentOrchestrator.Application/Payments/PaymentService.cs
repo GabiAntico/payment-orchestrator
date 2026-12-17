@@ -9,7 +9,7 @@ namespace PaymentOrchestrator.Application.Payments;
 public sealed class PaymentService(
     IPaymentRepository payments,
     IIdempotencyRecordRepository idempotencyRecords,
-    IPaymentProcessor processor,
+    ProcessorRouter processors,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider,
     ILogger<PaymentService> logger)
@@ -41,6 +41,14 @@ public sealed class PaymentService(
         }
 
         var payment = Payment.Create(merchantId, command.Amount, command.PaymentMethodToken, timeProvider.GetUtcNow());
+
+        // Only the route's first processor is tried until failover exists (plan PR 10).
+        var processor = processors.Route(command.Amount).FirstOrDefault();
+        if (processor is not null)
+        {
+            payment.RouteTo(processor.Profile.Name);
+        }
+
         var record = IdempotencyRecord.Start(merchantId, idempotencyKey, requestHash, payment.Id, payment.CreatedAt);
         payments.Add(payment);
         idempotencyRecords.Add(record);
@@ -59,12 +67,14 @@ public sealed class PaymentService(
         // From the processor call on, the customer may be charged: the outcome is saved even if the
         // client gives up, so it is never lost. The payment id is the processor's idempotency key.
         var request = new AuthorizationRequest(payment.Id, payment.Amount, payment.PaymentMethodToken);
-        var result = await CallProcessorAsync<AuthorizationResult?>(
-            async token => await processor.AuthorizeAsync(request, token),
-            onTimeout: new AuthorizationResult(AuthorizationOutcome.Timeout),
-            onError: null,
-            "authorization",
-            payment.Id);
+        var result = processor is null
+            ? new AuthorizationResult(AuthorizationOutcome.Unavailable) // No processor accepts the currency.
+            : await CallProcessorAsync<AuthorizationResult?>(
+                async token => await processor.AuthorizeAsync(request, token),
+                onTimeout: new AuthorizationResult(AuthorizationOutcome.Timeout),
+                onError: null,
+                "authorization",
+                payment.Id);
         var now = timeProvider.GetUtcNow();
         Apply(result, payment, now);
         record.Complete(now);
@@ -89,12 +99,24 @@ public sealed class PaymentService(
     /// <summary>Collects the whole authorized amount.</summary>
     /// <exception cref="DomainException">The payment is not Authorized, or its authorization expired.</exception>
     public Task<PaymentOperationResult> CaptureAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
-        ChangeAsync(merchantId, paymentId, "capture", (payment, now) => payment.Capture(now), processor.CaptureAsync, cancellationToken);
+        ChangeAsync(
+            merchantId,
+            paymentId,
+            "capture",
+            (payment, now) => payment.Capture(now),
+            (processor, request, token) => processor.CaptureAsync(request, token),
+            cancellationToken);
 
     /// <summary>Releases the authorized amount without collecting it.</summary>
     /// <exception cref="DomainException">The payment is not Authorized.</exception>
     public Task<PaymentOperationResult> VoidAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
-        ChangeAsync(merchantId, paymentId, "void", (payment, now) => payment.Void(now), processor.VoidAsync, cancellationToken);
+        ChangeAsync(
+            merchantId,
+            paymentId,
+            "void",
+            (payment, now) => payment.Void(now),
+            (processor, request, token) => processor.VoidAsync(request, token),
+            cancellationToken);
 
     /// <summary>
     /// Returns part or all of a captured payment, at most once per idempotency key. Like a capture, it
@@ -124,8 +146,9 @@ public sealed class PaymentService(
 
         var refund = payment.Refund(command.Amount, timeProvider.GetUtcNow());
 
+        var processor = ProcessorOf(payment);
         var request = new RefundRequest(payment.Id, idempotencyKey, command.Amount);
-        var confirmed = await CallProcessorAsync(
+        var confirmed = processor is not null && await CallProcessorAsync(
             token => processor.RefundAsync(request, token), onTimeout: false, onError: false, "refund", payment.Id);
         if (!confirmed)
         {
@@ -206,7 +229,7 @@ public sealed class PaymentService(
         Guid paymentId,
         string operation,
         Action<Payment, DateTimeOffset> change,
-        Func<PaymentOperationRequest, CancellationToken, Task<bool>> callProcessor,
+        Func<IPaymentProcessor, PaymentOperationRequest, CancellationToken, Task<bool>> callProcessor,
         CancellationToken cancellationToken)
     {
         var payment = await payments.FindForUpdateAsync(merchantId, paymentId, cancellationToken);
@@ -217,9 +240,10 @@ public sealed class PaymentService(
 
         change(payment, timeProvider.GetUtcNow());
 
+        var processor = ProcessorOf(payment);
         var request = new PaymentOperationRequest(payment.Id, payment.Amount);
-        var confirmed = await CallProcessorAsync(
-            token => callProcessor(request, token), onTimeout: false, onError: false, operation, payment.Id);
+        var confirmed = processor is not null && await CallProcessorAsync(
+            token => callProcessor(processor, request, token), onTimeout: false, onError: false, operation, payment.Id);
         if (!confirmed)
         {
             // Nothing is saved: the payment keeps its status. Even if the processor did it without
@@ -230,6 +254,20 @@ public sealed class PaymentService(
         // The processor did it: save it even if the client gave up.
         await unitOfWork.SaveChangesAsync(CancellationToken.None);
         return new(PaymentOperationStatus.Done, payment);
+    }
+
+    // The processor that authorized the payment: only it can capture, void or refund it. Null when it
+    // is no longer configured; the caller answers "unavailable" and nothing changes.
+    private IPaymentProcessor? ProcessorOf(Payment payment)
+    {
+        var processor = payment.Processor is { } name ? processors.Find(name) : null;
+        if (processor is null)
+        {
+            logger.LogError(
+                "Payment {PaymentId} was sent to processor {Processor}, which is not configured.", payment.Id, payment.Processor);
+        }
+
+        return processor;
     }
 
     private async Task<CreatePaymentResult> ReuseAsync(
@@ -332,7 +370,7 @@ public sealed class PaymentService(
                 payment.Decline(DeclineReason(result!.Reason), now);
                 break;
             case AuthorizationOutcome.Unavailable:
-                // Nothing was charged. With one processor there is nothing to fail over to (plan PR 10).
+                // Nothing was charged. Failing over to the next processor of the route is plan PR 10.
                 payment.Fail(NoProcessorAvailable, now);
                 break;
             case AuthorizationOutcome.Timeout:

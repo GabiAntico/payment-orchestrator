@@ -34,12 +34,22 @@ internal static class PaymentApi
         return client;
     }
 
-    /// <summary>A USD 10.50 payment; Authorized with the default token.</summary>
-    public static async Task<PaymentResponse> CreatePaymentAsync(this HttpClient client, string token = "tok_approved")
+    /// <summary>A client of another version of the API (other services) that calls as the same merchant.</summary>
+    public static HttpClient ClientAs(this WebApplicationFactory<Program> api, HttpClient merchant)
+    {
+        var client = api.CreateClient();
+        client.DefaultRequestHeaders.Add(
+            ApiKeyAuthentication.HeaderName, merchant.DefaultRequestHeaders.GetValues(ApiKeyAuthentication.HeaderName));
+        return client;
+    }
+
+    /// <summary>A 10.50 payment, USD by default; Authorized with the default token.</summary>
+    public static async Task<PaymentResponse> CreatePaymentAsync(
+        this HttpClient client, string token = "tok_approved", Currency currency = Currency.USD)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/payments")
         {
-            Content = JsonContent.Create(new CreatePaymentRequest(1050, Currency.USD, token), options: Json),
+            Content = JsonContent.Create(new CreatePaymentRequest(1050, currency, token), options: Json),
         };
         request.Headers.Add(PaymentsController.IdempotencyKeyHeader, Guid.NewGuid().ToString());
         var response = await client.SendAsync(request, CancellationToken);
