@@ -190,3 +190,16 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - A check-then-insert without the unique key, or a lock in memory: two instances, or two threads, can both pass the check.
   - A generic idempotency middleware for every endpoint: it cannot save the key in the same transaction as the payment.
 - **Follow-ups:** the status-query job of plan PR 10 resolves `Unknown` payments, safely, because the processor knows the payment id. Expiring keys after some days.
+
+## D-020 — Changing payments: processor first, optimistic concurrency, domain errors as problem details
+
+- **Status:** Accepted · 2026-12-17
+- **Decision:**
+  - **Capture and void** (`POST /api/v1/payments/{id}/capture` and `/void`) change the payment in memory first, so a broken rule (not Authorized, authorization expired) fails before the processor is called. Then the processor is asked, with the same 30-second limit as authorizations, and **the change is saved only if the processor confirms it**. Otherwise nothing is saved, the payment keeps its status, and the answer is `503` (`processor_unavailable`) with `Retry-After`. A retry is safe even if the processor acted without answering: it receives the payment id and does each operation of a payment once.
+  - **Optimistic concurrency on payments:** a `Version` shadow property (not part of the domain), a concurrency token that the unit of work increments on every save of a changed payment. Its UPDATE requires the version that was read, so of two requests changing the same payment at once (a capture and a void) only one saves; the other gets `409` (`concurrency_conflict`). Portable: an integer column on both providers, unlike SQL Server `rowversion` or PostgreSQL `xmin`.
+  - **Domain errors as problem details:** one `IExceptionHandler` turns a `DomainException` into problem details with its stable `code`: `409 Conflict` when the rule is about the resource's current state (`payment.invalid_transition`, `payment.authorization_expired`), `422 Unprocessable Entity` for any other broken rule. Controllers stay thin: they never catch domain errors.
+- **Reason:** a capture is money moving. The orchestrator must never record a capture the processor did not do, and two requests must never both change one payment.
+- **Rejected alternatives:**
+  - Pessimistic locking (`SELECT ... FOR UPDATE` / `UPDLOCK`) held during the processor call: it holds a database lock for up to 30 seconds, and the syntax differs per provider.
+  - Saving first and calling the processor after: a processor outage would leave a payment recorded as captured that was never captured.
+- **Follow-ups:** a capture and a void racing could both reach the processor before one of them loses the save. A real processor accepts only one of them for the same authorization; the simulator accepts both. Reconciliation (plan PR 12) would report such a mismatch.

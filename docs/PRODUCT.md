@@ -72,6 +72,8 @@ stateDiagram-v2
 - The state machine lives in the domain. An invalid transition fails with a clear error and changes nothing. Every broken rule has a stable error code (for example `payment.invalid_transition`, `payment.refund_exceeds_captured_amount`), so clients can react to it.
 - **Capture is total** (partial capture is out of scope). **Refunds can be partial**, and the sum of refunds can never exceed the captured amount.
 - An authorization that is not captured within **7 days** expires.
+- Merchants capture (`POST /api/v1/payments/{id}/capture`) or void (`POST /api/v1/payments/{id}/void`) an Authorized payment. The change is saved only when the processor confirms it; otherwise nothing changes and the answer is `503` (`processor_unavailable`), safe to retry.
+- A broken rule answers `409 Conflict` when it is about the payment's current state (for example, capturing a payment that is not Authorized) and `422 Unprocessable Entity` otherwise, with the rule's `code`. Two requests changing the same payment at once cannot both win: the second gets `409` (`concurrency_conflict`) (D-020).
 
 ## Idempotency
 

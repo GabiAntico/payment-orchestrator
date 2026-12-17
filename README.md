@@ -26,6 +26,7 @@ docker compose up --build
 2. Set it as the `ApiKey` authentication in Scalar (it is sent as the `X-Api-Key` header).
 3. Call `GET /api/v1/merchants/me`.
 4. Call `POST /api/v1/payments` with an `Idempotency-Key` header (any unique value, such as a UUID) and `{ "amount": 1050, "currency": "USD", "paymentMethodToken": "tok_approved" }`. Send it again with the same key: you get the same payment back, not a second one. Other test tokens decline or fail the payment ([`docs/PRODUCT.md`](docs/PRODUCT.md#simulated-processors)).
+5. Call `POST /api/v1/payments/{id}/capture` with the payment's id: it becomes `Captured`. Capturing it again gets a `409` with the code `payment.invalid_transition`. A new payment can be voided instead (`/void`).
 
 ## License
 
