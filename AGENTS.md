@@ -68,6 +68,7 @@ The API reads its database settings at startup and fails fast if they are missin
 
 - `Database:Provider`: `SqlServer` (default, in `appsettings.json`) or `Postgres`.
 - `Database:MigrateOnStartup`: `true` applies pending migrations at startup (off by default; on in Docker Compose and tests).
+- `RateLimiting:Merchant` and `RateLimiting:Anonymous`: `PermitLimit` calls per `WindowSeconds` (D-017).
 - `ConnectionStrings:PaymentOrchestrator`: never in `appsettings*.json`. Locally, in User Secrets: `dotnet user-secrets set ConnectionStrings:PaymentOrchestrator "<connection string>" --project src/PaymentOrchestrator.Api`; deployed, in the `ConnectionStrings__PaymentOrchestrator` environment variable.
 
 **Before opening a PR**, all of these must pass: `dotnet format --verify-no-changes && dotnet build -c Release && dotnet test -c Release`, or `scripts/check-in-docker.sh` where the host cannot run test binaries (D-013).

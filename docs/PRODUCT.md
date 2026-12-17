@@ -130,7 +130,9 @@ Every merchant sees only its own payments, rules, webhooks and reconciliation re
 
 - **No card data, ever.** Payments carry a test payment method token. A real system would need PCI DSS compliance to store or transmit card numbers; this project stays out of that scope on purpose.
 - **API keys** are random, high-entropy strings shown once; only their hash is stored (D-016).
-- **JWT** for the panel. Rate limiting on the public API. Secrets come from environment variables or User Secrets, never from the repository.
+- **JWT** for the panel.
+- **Rate limiting** (D-017): 100 calls per minute per merchant, 10 anonymous calls per minute per client IP; beyond that, `429 Too Many Requests` with `Retry-After`.
+- **Secrets** come from environment variables or User Secrets, never from the repository.
 
 ## Out of scope
 

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using PaymentOrchestrator.Api.Authentication;
 using PaymentOrchestrator.Api.Middleware;
 using PaymentOrchestrator.Api.OpenApi;
+using PaymentOrchestrator.Api.RateLimiting;
 using PaymentOrchestrator.Api.Validation;
 using PaymentOrchestrator.Application;
 using PaymentOrchestrator.Infrastructure;
@@ -35,6 +36,7 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddAuthentication(ApiKeyAuthentication.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthentication.SchemeName, configureOptions: null);
 builder.Services.AddAuthorization();
+builder.Services.AddApiRateLimiting(builder.Configuration);
 
 // Readiness checks the dependencies needed to serve requests; liveness checks nothing (D-014).
 builder.Services.AddHealthChecks()
@@ -65,10 +67,12 @@ app.UseMiddleware<CorrelationIdMiddleware>();
 // Unhandled exceptions → 500 problem details, without leaking exception details.
 app.UseExceptionHandler();
 
-// Empty error responses (401, 404, 405…) → problem details too.
+// Empty error responses (401, 404, 405, 429…) → problem details too.
 app.UseStatusCodePages();
 
 app.UseAuthentication();
+// After authentication, so calls are counted per merchant (D-017).
+app.UseRateLimiter();
 app.UseAuthorization();
 
 // API documentation is public in every environment: it is a demo API (D-011).
@@ -80,7 +84,8 @@ app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false }
 // Readiness: the API can serve requests (the database answers).
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadinessTag) });
 
-// Secure by default: every API endpoint needs a merchant unless it is marked [AllowAnonymous].
-app.MapControllers().RequireAuthorization();
+// Secure by default: every API endpoint needs a merchant unless it is marked [AllowAnonymous],
+// and is rate limited. Health checks and API docs are neither.
+app.MapControllers().RequireAuthorization().RequireRateLimiting(ApiRateLimiting.PolicyName);
 
 await app.RunAsync();

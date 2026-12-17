@@ -40,6 +40,11 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting($"ConnectionStrings:{DependencyInjection.ConnectionStringName}", connectionString);
         builder.UseSetting(DependencyInjection.ProviderKey, nameof(DatabaseProvider.SqlServer));
         builder.UseSetting(DependencyInjection.MigrateOnStartupKey, "true");
+
+        // Every test calls from the same (empty) client address: keep the anonymous budget out of the
+        // way. RateLimitingTests sets its own limits.
+        builder.UseSetting("RateLimiting:Anonymous:PermitLimit", "10000");
+        builder.UseSetting("RateLimiting:Merchant:PermitLimit", "10000");
     }
 
     public override async ValueTask DisposeAsync()
