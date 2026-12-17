@@ -10,11 +10,18 @@ namespace PaymentOrchestrator.Infrastructure.Persistence;
 /// </summary>
 public abstract class PaymentOrchestratorDbContext(DbContextOptions options) : DbContext(options), IUnitOfWork
 {
+    /// <summary>
+    /// A shadow property, a concurrency token, of entities that several requests may change at once
+    /// (D-020). Every save of a changed row increments it and requires the value that was read.
+    /// </summary>
+    internal const string VersionProperty = "Version";
+
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PaymentOrchestratorDbContext).Assembly);
 
     async Task IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken)
     {
+        IncrementVersions();
         try
         {
             await SaveChangesAsync(cancellationToken);
@@ -31,4 +38,18 @@ public abstract class PaymentOrchestratorDbContext(DbContextOptions options) : D
 
     /// <summary>Whether the database rejected a row because its unique key already exists.</summary>
     protected abstract bool IsUniqueConstraintViolation(Exception? exception);
+
+    // The UPDATE then says "WHERE Version = <the value read>": if another request saved the row
+    // first, no row matches and EF Core reports a concurrency conflict.
+    private void IncrementVersions()
+    {
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.State == EntityState.Modified && entry.Metadata.FindProperty(VersionProperty) is not null)
+            {
+                var version = entry.Property(VersionProperty);
+                version.CurrentValue = (int)version.OriginalValue! + 1;
+            }
+        }
+    }
 }

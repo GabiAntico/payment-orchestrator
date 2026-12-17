@@ -3,6 +3,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using PaymentOrchestrator.Api.Authentication;
+using PaymentOrchestrator.Api.Errors;
 using PaymentOrchestrator.Api.Middleware;
 using PaymentOrchestrator.Api.OpenApi;
 using PaymentOrchestrator.Api.RateLimiting;
@@ -60,6 +61,9 @@ builder.Services.AddProblemDetails(options =>
         }
     });
 
+// Broken business rules → 409 or 422 problem details with a stable code (D-020).
+builder.Services.AddExceptionHandler<DomainExceptionHandler>();
+
 var app = builder.Build();
 
 // Off by default. Docker Compose, the tests and the demo turn it on (D-015).
@@ -71,7 +75,8 @@ if (app.Configuration.GetValue<bool>(DependencyInjection.MigrateOnStartupKey))
 // First, so every later middleware, log entry and error response can use the id.
 app.UseMiddleware<CorrelationIdMiddleware>();
 
-// Unhandled exceptions → 500 problem details, without leaking exception details.
+// Domain errors → 409/422 (DomainExceptionHandler); any other exception → 500 problem details,
+// without leaking exception details.
 app.UseExceptionHandler();
 
 // Empty error responses (401, 404, 405, 429…) → problem details too.
