@@ -40,6 +40,8 @@ Outcomes are deterministic for a given test token, so tests and demos are repeat
 | `tok_declined_card_blocked`       | Declined, reason `card_blocked`                      |
 | `tok_processor_unavailable`       | Unavailable before processing: nothing was charged   |
 | `tok_processor_timeout`           | Timeout: it may have charged                         |
+| `tok_alpha_unavailable` (or `bravo`, `charlie`) | Unavailable at that processor only: the next one approves (failover) |
+| `tok_alpha_timeout` (or `bravo`, `charlie`)     | Timeout at that processor only: the payment stays `Unknown` |
 | Any other token (`tok_approved`)  | Approved                                             |
 
 ## Money
@@ -87,7 +89,7 @@ stateDiagram-v2
 
 A payment the processor declines is still created, with status `Declined` and the reason: the request worked, the issuer said no.
 
-The orchestrator also sends its own id to the processor as the processor's idempotency key (the payment id; the **attempt id** once failover exists), so retries toward a processor can never charge twice either.
+The orchestrator also sends its own id to the processor as the processor's idempotency key: the **attempt id**, which the payment keeps as its `ProcessorReference` and sends with every capture, void and refund (D-025). Retries toward a processor can never charge twice either.
 
 ## Routing
 
@@ -106,7 +108,7 @@ A **circuit breaker** per processor skips a processor that keeps failing, for a 
 
 ## Failover: never charge twice
 
-Every call to a processor is recorded as a **payment attempt** (processor, outcome, latency). What happens after a failed attempt depends on whether the processor could have charged the customer:
+Every call to a processor is recorded as a **payment attempt** (processor, outcome, latency). Attempts are saved before the processor is called and shown, in order, in the payment's `attempts`. The domain refuses a new attempt unless the previous one was Unavailable, and no attempt starts when it could still be running after the idempotency key counts as abandoned (2 minutes, D-019). What happens after a failed attempt depends on whether the processor could have charged the customer:
 
 | Processor response                                   | Could it have charged? | What the orchestrator does                                                    |
 | ---------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------- |

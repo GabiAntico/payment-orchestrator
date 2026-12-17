@@ -17,7 +17,7 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217202135_AddRoutingRules";
+    public override string LastMigrationId => "20261217210114_AddPaymentAttempts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -130,6 +130,9 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
                     .IsUnicode(false)
                     .HasColumnType("varchar(20)");
 
+                b.Property<Guid?>("ProcessorReference")
+                    .HasColumnType("uniqueidentifier");
+
                 b.Property<string>("Status")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -178,9 +181,52 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("MerchantId");
 
+                b.HasIndex("ProcessorReference");
+
                 b.HasIndex("Status", "AuthorizedAt");
 
                 b.ToTable("Payments");
+            });
+
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.PaymentAttempt", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("CompletedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Number")
+                    .HasColumnType("int");
+
+                b.Property<string>("Outcome")
+                    .HasMaxLength(20)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(20)");
+
+                b.Property<Guid>("PaymentId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Processor")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(20)");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(100)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(100)");
+
+                b.Property<DateTimeOffset>("StartedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PaymentId", "Number")
+                    .IsUnique();
+
+                b.ToTable("PaymentAttempts");
             });
 
         modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.PaymentRefund", b =>
@@ -278,6 +324,15 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.PaymentAttempt", b =>
+            {
+                b.HasOne("PaymentOrchestrator.Domain.Payments.Payment", null)
+                    .WithMany("Attempts")
+                    .HasForeignKey("PaymentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.PaymentRefund", b =>
             {
                 b.HasOne("PaymentOrchestrator.Domain.Payments.Payment", null)
@@ -298,6 +353,8 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.Payment", b =>
             {
+                b.Navigation("Attempts");
+
                 b.Navigation("Refunds");
             });
 #pragma warning restore 612, 618

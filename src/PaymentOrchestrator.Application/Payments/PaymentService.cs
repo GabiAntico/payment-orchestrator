@@ -44,13 +44,12 @@ public sealed class PaymentService(
 
         var payment = Payment.Create(merchantId, command.Amount, command.PaymentMethodToken, timeProvider.GetUtcNow());
 
-        // The merchant's first matching rule chooses the route (D-024). Only its first processor is tried
-        // until failover exists (plan PR 10).
+        // The merchant's first matching rule chooses the route (D-024).
         var routing = await routings.FindAsync(merchantId, cancellationToken);
-        var processor = processors.Route(command.Amount, routing?.Match(command.Amount)).FirstOrDefault();
-        if (processor is not null)
+        var route = processors.Route(command.Amount, routing?.Match(command.Amount));
+        if (route.Count > 0)
         {
-            payment.RouteTo(processor.Profile.Name);
+            payment.StartAttempt(route[0].Profile.Name, payment.CreatedAt);
         }
 
         var record = IdempotencyRecord.Start(merchantId, idempotencyKey, requestHash, payment.Id, payment.CreatedAt);
@@ -58,7 +57,8 @@ public sealed class PaymentService(
         idempotencyRecords.Add(record);
         try
         {
-            // Saved before calling the processor: from now on, a retry with this key finds this payment.
+            // Saved with its first attempt before calling the processor: from now on, a retry with this
+            // key finds this payment, and the attempt says which processor was asked.
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
         catch (UniqueConstraintViolationException)
@@ -68,19 +68,17 @@ public sealed class PaymentService(
             return new(CreatePaymentStatus.KeyInUse);
         }
 
-        // From the processor call on, the customer may be charged: the outcome is saved even if the
-        // client gives up, so it is never lost. The payment id is the processor's idempotency key.
-        var request = new AuthorizationRequest(payment.Id, payment.Amount, payment.PaymentMethodToken);
-        var result = processor is null
-            ? new AuthorizationResult(AuthorizationOutcome.Unavailable) // No processor accepts the currency.
-            : await CallProcessorAsync<AuthorizationResult?>(
-                async token => await processor.AuthorizeAsync(request, token),
-                onTimeout: new AuthorizationResult(AuthorizationOutcome.Timeout),
-                onError: null,
-                "authorization",
-                payment.Id);
+        // From the first processor call on, the customer may be charged: every outcome is saved even
+        // if the client gives up, so it is never lost.
+        var outcome = await AuthorizeAlongRouteAsync(payment, route);
+        if (outcome.RecoveredByRetry)
+        {
+            // Recovered as abandoned by a retry while failing over: the retry's answer stands (D-019).
+            return await ReplayAsync(merchantId, payment.Id);
+        }
+
         var now = timeProvider.GetUtcNow();
-        Apply(result, payment, now);
+        Apply(outcome.LastAnswer, payment, now);
         record.Complete(now);
         try
         {
@@ -95,6 +93,85 @@ public sealed class PaymentService(
 
         return new(CreatePaymentStatus.Created, payment);
     }
+
+    /// <summary>
+    /// Tries the route's processors in order, one attempt each, while they answer Unavailable: nothing
+    /// was charged, so the next one is safe. Any other answer ends the route, because the customer may
+    /// have been charged (docs/PRODUCT.md, "Failover"; D-025). Each new attempt is saved before its call.
+    /// </summary>
+    private async Task<RouteOutcome> AuthorizeAlongRouteAsync(
+        Payment payment, IReadOnlyList<IPaymentProcessor> route)
+    {
+        // No processor accepts the currency: the same as every processor being unavailable.
+        AuthorizationResult? result = new(AuthorizationOutcome.Unavailable);
+        for (var index = 0; index < route.Count; index++)
+        {
+            var processor = route[index];
+            if (index > 0)
+            {
+                var now = timeProvider.GetUtcNow();
+                if (!HasTimeForAnotherAttempt(payment, now))
+                {
+                    logger.LogWarning(
+                        "No time left to fail over payment {PaymentId} after {Attempts} attempts.", payment.Id, index);
+                    break;
+                }
+
+                logger.LogWarning(
+                    "Processor {Processor} was unavailable for payment {PaymentId}; failing over to {Next}.",
+                    route[index - 1].Profile.Name,
+                    payment.Id,
+                    processor.Profile.Name);
+                payment.StartAttempt(processor.Profile.Name, now);
+                try
+                {
+                    // The previous attempt's outcome and the new attempt, before the new call.
+                    await unitOfWork.SaveChangesAsync(CancellationToken.None);
+                }
+                catch (ConcurrencyConflictException)
+                {
+                    return new(result, RecoveredByRetry: true);
+                }
+            }
+
+            var request = new AuthorizationRequest(payment.ProcessorReference!.Value, payment.Amount, payment.PaymentMethodToken);
+            result = await CallProcessorAsync<AuthorizationResult?>(
+                async token => await processor.AuthorizeAsync(request, token),
+                onTimeout: new AuthorizationResult(AuthorizationOutcome.Timeout),
+                onError: null,
+                "authorization",
+                payment.Id);
+            payment.CompleteAttempt(
+                OutcomeOf(result),
+                result?.Outcome == AuthorizationOutcome.Declined ? DeclineReason(result.Reason) : null,
+                timeProvider.GetUtcNow());
+
+            if (result?.Outcome != AuthorizationOutcome.Unavailable)
+            {
+                break;
+            }
+        }
+
+        return new(result, RecoveredByRetry: false);
+    }
+
+    /// <param name="LastAnswer">The last processor's answer: null for none at all, Unavailable for an empty route.</param>
+    /// <param name="RecoveredByRetry">A retry recovered the payment as abandoned while failing over (D-019).</param>
+    private sealed record RouteOutcome(AuthorizationResult? LastAnswer, bool RecoveredByRetry);
+
+    // A new attempt may take a whole ProcessorCallTimeout: it must end before the key counts as
+    // abandoned, or a retry could mark the payment Unknown while this request still waits (D-019).
+    private static bool HasTimeForAnotherAttempt(Payment payment, DateTimeOffset now) =>
+        now - payment.CreatedAt + ProcessorCallTimeout < IdempotencyRecord.AbandonedAfter;
+
+    private static AttemptOutcome OutcomeOf(AuthorizationResult? result) => result?.Outcome switch
+    {
+        AuthorizationOutcome.Approved => AttemptOutcome.Approved,
+        AuthorizationOutcome.Declined => AttemptOutcome.Declined,
+        AuthorizationOutcome.Unavailable => AttemptOutcome.Unavailable,
+        AuthorizationOutcome.Timeout => AttemptOutcome.Timeout,
+        _ => AttemptOutcome.Error,
+    };
 
     /// <summary>The merchant's payment, or null if it does not exist or belongs to another merchant.</summary>
     public Task<Payment?> FindAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
@@ -151,7 +228,7 @@ public sealed class PaymentService(
         var refund = payment.Refund(command.Amount, timeProvider.GetUtcNow());
 
         var processor = ProcessorOf(payment);
-        var request = new RefundRequest(payment.Id, idempotencyKey, command.Amount);
+        var request = new RefundRequest(payment.ProcessorReference.GetValueOrDefault(), idempotencyKey, command.Amount);
         var confirmed = processor is not null && await CallProcessorAsync(
             token => processor.RefundAsync(request, token), onTimeout: false, onError: false, "refund", payment.Id);
         if (!confirmed)
@@ -245,7 +322,7 @@ public sealed class PaymentService(
         change(payment, timeProvider.GetUtcNow());
 
         var processor = ProcessorOf(payment);
-        var request = new PaymentOperationRequest(payment.Id, payment.Amount);
+        var request = new PaymentOperationRequest(payment.ProcessorReference.GetValueOrDefault(), payment.Amount);
         var confirmed = processor is not null && await CallProcessorAsync(
             token => callProcessor(processor, request, token), onTimeout: false, onError: false, operation, payment.Id);
         if (!confirmed)
@@ -260,11 +337,12 @@ public sealed class PaymentService(
         return new(PaymentOperationStatus.Done, payment);
     }
 
-    // The processor that authorized the payment: only it can capture, void or refund it. Null when it
-    // is no longer configured; the caller answers "unavailable" and nothing changes.
+    // The processor that authorized the payment: only it can capture, void or refund it, by the id it
+    // knows the authorization by (ProcessorReference). Null when it is no longer configured; the caller
+    // answers "unavailable" and nothing changes.
     private IPaymentProcessor? ProcessorOf(Payment payment)
     {
-        var processor = payment.Processor is { } name ? processors.Find(name) : null;
+        var processor = payment is { Processor: { } name, ProcessorReference: not null } ? processors.Find(name) : null;
         if (processor is null)
         {
             logger.LogError(
@@ -362,7 +440,7 @@ public sealed class PaymentService(
         : reason.Length > Payment.MaxStatusReasonLength ? reason[..Payment.MaxStatusReasonLength]
         : reason;
 
-    // The failover rules of docs/PRODUCT.md, for a route of a single processor.
+    // The payment's status from the route's last answer (docs/PRODUCT.md, "Failover").
     private static void Apply(AuthorizationResult? result, Payment payment, DateTimeOffset now)
     {
         switch (result?.Outcome)
@@ -374,7 +452,8 @@ public sealed class PaymentService(
                 payment.Decline(DeclineReason(result!.Reason), now);
                 break;
             case AuthorizationOutcome.Unavailable:
-                // Nothing was charged. Failing over to the next processor of the route is plan PR 10.
+                // Every processor of the route refused before processing (or none accepts the
+                // currency): nothing was charged.
                 payment.Fail(NoProcessorAvailable, now);
                 break;
             case AuthorizationOutcome.Timeout:

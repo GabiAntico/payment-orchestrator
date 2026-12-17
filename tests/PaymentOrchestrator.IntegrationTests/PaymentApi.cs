@@ -69,6 +69,14 @@ internal static class PaymentApi
     public static async Task<PaymentResponse> GetPaymentAsync(this HttpClient client, Guid id) =>
         await (await client.GetAsync($"/api/v1/payments/{id}", CancellationToken)).ReadAsync<PaymentResponse>();
 
+    /// <summary>The same payment, attempts included: records compare their lists by reference.</summary>
+    public static void ShouldBeSamePaymentAs(this PaymentResponse actual, PaymentResponse expected)
+    {
+        var noAttempts = Array.Empty<PaymentAttemptResponse>();
+        (actual with { Attempts = noAttempts }).ShouldBe(expected with { Attempts = noAttempts });
+        actual.Attempts.ShouldBe(expected.Attempts);
+    }
+
     public static async Task<T> ReadAsync<T>(this HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<T>(Json, CancellationToken))!;
 

@@ -43,6 +43,9 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             .HasMaxLength(Payment.MaxProcessorLength)
             .IsUnicode(false);
 
+        // The id the payment's processor knows the authorization by: its latest attempt's id (D-025).
+        builder.HasIndex(payment => payment.ProcessorReference);
+
         builder.Property(payment => payment.StatusReason)
             .HasMaxLength(Payment.MaxStatusReasonLength)
             .IsUnicode(false);
@@ -57,6 +60,14 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             .IsRequired()
             .OnDelete(DeleteBehavior.Restrict);
         builder.Navigation(payment => payment.Refunds).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // The attempts belong to their payment too; numbered from 1, once each.
+        builder.HasMany(payment => payment.Attempts)
+            .WithOne()
+            .HasForeignKey("PaymentId")
+            .IsRequired()
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.Navigation(payment => payment.Attempts).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 
     // The currency is stored as its ISO 4217 numeric code, the enum's value (D-018).
