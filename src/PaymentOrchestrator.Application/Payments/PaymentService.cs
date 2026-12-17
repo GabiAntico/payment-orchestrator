@@ -150,15 +150,20 @@ public sealed class PaymentService(
         return new(RefundPaymentStatus.Created, payment, refund);
     }
 
-    /// <summary>Authorized payments whose authorization is due to expire now, oldest first.</summary>
-    public Task<IReadOnlyList<PaymentReference>> FindDueAuthorizationsAsync(int limit, CancellationToken cancellationToken) =>
-        payments.FindAuthorizedBeforeAsync(timeProvider.GetUtcNow() - Payment.AuthorizationLifetime, limit, cancellationToken);
+    /// <summary>
+    /// Authorized payments whose authorization is due to expire now, oldest first, one page at a time:
+    /// pass the last one of a page as <paramref name="after"/> for the next.
+    /// </summary>
+    public Task<IReadOnlyList<DueAuthorization>> FindDueAuthorizationsAsync(
+        DueAuthorization? after, int limit, CancellationToken cancellationToken) =>
+        payments.FindAuthorizedBeforeAsync(
+            timeProvider.GetUtcNow() - Payment.AuthorizationLifetime, after, limit, cancellationToken);
 
     /// <summary>
     /// Expires an authorization that was not captured in time. No processor call: processors release
     /// the funds of an expired authorization themselves. False when the payment no longer needs it.
     /// </summary>
-    public async Task<bool> ExpireAsync(PaymentReference reference, CancellationToken cancellationToken)
+    public async Task<bool> ExpireAsync(DueAuthorization reference, CancellationToken cancellationToken)
     {
         var payment = await payments.FindForUpdateAsync(reference.MerchantId, reference.PaymentId, cancellationToken);
         var now = timeProvider.GetUtcNow();

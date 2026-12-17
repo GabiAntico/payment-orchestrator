@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using PaymentOrchestrator.Api.Jobs;
+using PaymentOrchestrator.Application.Payments;
 using PaymentOrchestrator.Domain.Common;
 using PaymentOrchestrator.Domain.Payments;
 using Shouldly;
@@ -90,6 +91,38 @@ public class AuthorizationExpiryTests(ApiFactory factory)
         }
     }
 
+    [Fact]
+    public async Task Payments_that_keep_failing_do_not_block_the_ones_behind_them()
+    {
+        var time = new FakeTimeProvider(Start.AddYears(3));
+        var failing = new FailingPayments();
+        await using var api = WithClock(time, batchSize: 2).WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => failing.Decorate(services)));
+        var client = await api.MerchantClientAsync();
+        var payments = new List<Guid>();
+        for (var i = 0; i < 5; i++)
+        {
+            payments.Add((await client.CreatePaymentAsync()).Id);
+            time.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        // The two oldest fill the whole first page, and both fail.
+        failing.Ids.UnionWith(payments.Take(2));
+        time.Advance(Payment.AuthorizationLifetime);
+        var expired = await RunJobAsync(api);
+
+        expired.ShouldBeGreaterThanOrEqualTo(3);
+        foreach (var id in payments.Take(2))
+        {
+            (await client.GetPaymentAsync(id)).Status.ShouldBe(PaymentStatus.Authorized);
+        }
+
+        foreach (var id in payments.Skip(2))
+        {
+            (await client.GetPaymentAsync(id)).Status.ShouldBe(PaymentStatus.Expired);
+        }
+    }
+
     private WebApplicationFactory<Program> WithClock(FakeTimeProvider time, int batchSize = 100) =>
         factory.WithWebHostBuilder(builder =>
         {
@@ -99,4 +132,35 @@ public class AuthorizationExpiryTests(ApiFactory factory)
 
     private static Task<int> RunJobAsync(WebApplicationFactory<Program> api) =>
         api.Services.GetRequiredService<AuthorizationExpiryJob>().RunOnceAsync(CancellationToken);
+
+    // Loading these payments for an update fails, like a deadlock or a timeout that keeps coming back.
+    private sealed class FailingPayments
+    {
+        public HashSet<Guid> Ids { get; } = [];
+
+        public void Decorate(IServiceCollection services)
+        {
+            var original = services.Last(service => service.ServiceType == typeof(IPaymentRepository));
+            services.Remove(original);
+            services.AddScoped<IPaymentRepository>(provider => new Repository(
+                (IPaymentRepository)ActivatorUtilities.CreateInstance(provider, original.ImplementationType!), Ids));
+        }
+
+        private sealed class Repository(IPaymentRepository inner, HashSet<Guid> failing) : IPaymentRepository
+        {
+            public void Add(Payment payment) => inner.Add(payment);
+
+            public Task<Payment?> FindAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
+                inner.FindAsync(merchantId, paymentId, cancellationToken);
+
+            public Task<Payment?> FindForUpdateAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
+                failing.Contains(paymentId)
+                    ? throw new TimeoutException("The database did not answer in time.")
+                    : inner.FindForUpdateAsync(merchantId, paymentId, cancellationToken);
+
+            public Task<IReadOnlyList<DueAuthorization>> FindAuthorizedBeforeAsync(
+                DateTimeOffset authorizedBefore, DueAuthorization? after, int limit, CancellationToken cancellationToken) =>
+                inner.FindAuthorizedBeforeAsync(authorizedBefore, after, limit, cancellationToken);
+        }
+    }
 }

@@ -30,43 +30,55 @@ public sealed class AuthorizationExpiryJob(
     TimeProvider timeProvider,
     ILogger<AuthorizationExpiryJob> logger) : BackgroundService
 {
-    /// <summary>Expires every authorization due now. Returns how many were expired.</summary>
+    /// <summary>
+    /// Expires every authorization due now. Returns how many were expired. A payment that fails is logged
+    /// and left for the next run; the others go on.
+    /// </summary>
     public async Task<int> RunOnceAsync(CancellationToken cancellationToken)
     {
         var batchSize = options.Value.BatchSize;
         var expired = 0;
+        var failed = 0;
+        DueAuthorization? last = null;
         while (true)
         {
-            IReadOnlyList<PaymentReference> due;
+            IReadOnlyList<DueAuthorization> due;
             await using (var scope = scopes.CreateAsyncScope())
             {
                 due = await scope.ServiceProvider.GetRequiredService<PaymentService>()
-                    .FindDueAuthorizationsAsync(batchSize, cancellationToken);
+                    .FindDueAuthorizationsAsync(last, batchSize, cancellationToken);
             }
 
-            var expiredInBatch = 0;
             foreach (var payment in due)
             {
-                await using var scope = scopes.CreateAsyncScope();
-                if (await scope.ServiceProvider.GetRequiredService<PaymentService>().ExpireAsync(payment, cancellationToken))
+                try
                 {
-                    expiredInBatch++;
+                    await using var scope = scopes.CreateAsyncScope();
+                    if (await scope.ServiceProvider.GetRequiredService<PaymentService>().ExpireAsync(payment, cancellationToken))
+                    {
+                        expired++;
+                    }
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    failed++;
+                    logger.LogError(exception, "Could not expire payment {PaymentId}; it is retried at the next run.", payment.PaymentId);
                 }
             }
 
-            expired += expiredInBatch;
-
-            // A short batch was the last one. A batch where nothing could be expired would come back
-            // the same: stop until the next run instead of looping on it.
-            if (due.Count < batchSize || expiredInBatch == 0)
+            // Each page starts after the last payment read, so it always moves forward. A short page was the last.
+            if (due.Count < batchSize)
             {
                 break;
             }
+
+            last = due[^1];
         }
 
-        if (expired > 0)
+        if (expired > 0 || failed > 0)
         {
-            logger.LogInformation("Expired {Count} authorizations that were not captured in time.", expired);
+            logger.LogInformation(
+                "Expired {Count} authorizations that were not captured in time; {Failed} failed.", expired, failed);
         }
 
         return expired;

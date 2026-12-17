@@ -223,7 +223,8 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Status:** Accepted · 2026-12-17
 - **Decision:**
   - A `BackgroundService` in the API, `AuthorizationExpiryJob`, marks `Expired` the Authorized payments authorized 7 days ago or more. It runs at startup and then on a `PeriodicTimer` (`AuthorizationExpiry:Interval`, 15 minutes by default). It can be turned off (`AuthorizationExpiry:Enabled`).
-  - It reads due payments in batches (`BatchSize`, 100 by default; index on `Status, AuthorizedAt`) and expires each one in its own scope and transaction, so one failure never blocks the rest. It checks the payment again before expiring it.
+  - It reads due payments in pages (`BatchSize`, 100 by default; index on `Status, AuthorizedAt`), with keyset paging on `(AuthorizedAt, Id)`: each page starts after the last payment read. It expires each one in its own scope and transaction, and checks the payment again before expiring it.
+  - **One failure never blocks the rest:** a payment that fails (a deadlock, a timeout) is logged with its id and retried at the next run, and the run goes on. Because of the keyset paging, payments that keep failing can never fill every page and hide the ones behind them.
   - **No processor call:** processors release an expired authorization's funds themselves. The status records what already happened.
   - **Races:** a capture or void that saves first wins. The job's save then hits the payment's version (D-020) and skips that payment. Two API instances running the job at once are safe for the same reason: one of them expires each payment.
   - The job and the API share one clock (`TimeProvider`), so tests move it forward 7 days instead of waiting.
