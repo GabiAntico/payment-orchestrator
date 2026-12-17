@@ -11,6 +11,7 @@ public sealed class PaymentService(
     IPaymentRepository payments,
     IIdempotencyRecordRepository idempotencyRecords,
     ProcessorRouter processors,
+    ProcessorCircuitBreaker circuitBreaker,
     IMerchantRoutingRepository routings,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider,
@@ -46,10 +47,12 @@ public sealed class PaymentService(
 
         // The merchant's first matching rule chooses the route (D-024).
         var routing = await routings.FindAsync(merchantId, cancellationToken);
-        var route = processors.Route(command.Amount, routing?.Match(command.Amount));
-        if (route.Count > 0)
+        // Processors whose circuit is open are skipped (D-026).
+        var remaining = new Queue<IPaymentProcessor>(processors.Route(command.Amount, routing?.Match(command.Amount)));
+        var first = NextAvailable(remaining, payment.Id);
+        if (first is not null)
         {
-            payment.StartAttempt(route[0].Profile.Name, payment.CreatedAt);
+            payment.StartAttempt(first.Profile.Name, payment.CreatedAt);
         }
 
         var record = IdempotencyRecord.Start(merchantId, idempotencyKey, requestHash, payment.Id, payment.CreatedAt);
@@ -64,13 +67,14 @@ public sealed class PaymentService(
         catch (UniqueConstraintViolationException)
         {
             // A concurrent request with the same key saved its payment first and is still running.
-            // The client's retry gets that request's answer.
+            // The client's retry gets that request's answer. The processor will not be called.
+            ReleaseIfAcquired(first);
             return new(CreatePaymentStatus.KeyInUse);
         }
 
         // From the first processor call on, the customer may be charged: every outcome is saved even
         // if the client gives up, so it is never lost.
-        var outcome = await AuthorizeAlongRouteAsync(payment, route);
+        var outcome = await AuthorizeAlongRouteAsync(payment, first, remaining);
         if (outcome.RecoveredByRetry)
         {
             // Recovered as abandoned by a retry while failing over: the retry's answer stands (D-019).
@@ -99,41 +103,16 @@ public sealed class PaymentService(
     /// was charged, so the next one is safe. Any other answer ends the route, because the customer may
     /// have been charged (docs/PRODUCT.md, "Failover"; D-025). Each new attempt is saved before its call.
     /// </summary>
+    /// <param name="processor">The first processor, whose attempt is already saved; null when none is available.</param>
+    /// <param name="remaining">The rest of the route, in order; processors whose circuit is open are skipped.</param>
     private async Task<RouteOutcome> AuthorizeAlongRouteAsync(
-        Payment payment, IReadOnlyList<IPaymentProcessor> route)
+        Payment payment, IPaymentProcessor? processor, Queue<IPaymentProcessor> remaining)
     {
-        // No processor accepts the currency: the same as every processor being unavailable.
+        // No processor available (none accepts the currency, or every circuit is open): the same as
+        // every processor being unavailable. Nothing is charged.
         AuthorizationResult? result = new(AuthorizationOutcome.Unavailable);
-        for (var index = 0; index < route.Count; index++)
+        while (processor is not null)
         {
-            var processor = route[index];
-            if (index > 0)
-            {
-                var now = timeProvider.GetUtcNow();
-                if (!HasTimeForAnotherAttempt(payment, now))
-                {
-                    logger.LogWarning(
-                        "No time left to fail over payment {PaymentId} after {Attempts} attempts.", payment.Id, index);
-                    break;
-                }
-
-                logger.LogWarning(
-                    "Processor {Processor} was unavailable for payment {PaymentId}; failing over to {Next}.",
-                    route[index - 1].Profile.Name,
-                    payment.Id,
-                    processor.Profile.Name);
-                payment.StartAttempt(processor.Profile.Name, now);
-                try
-                {
-                    // The previous attempt's outcome and the new attempt, before the new call.
-                    await unitOfWork.SaveChangesAsync(CancellationToken.None);
-                }
-                catch (ConcurrencyConflictException)
-                {
-                    return new(result, RecoveredByRetry: true);
-                }
-            }
-
             var request = new AuthorizationRequest(payment.ProcessorReference!.Value, payment.Amount, payment.PaymentMethodToken);
             result = await CallProcessorAsync<AuthorizationResult?>(
                 async token => await processor.AuthorizeAsync(request, token),
@@ -141,6 +120,7 @@ public sealed class PaymentService(
                 onError: null,
                 "authorization",
                 payment.Id);
+            RecordHealth(processor, result);
             payment.CompleteAttempt(
                 OutcomeOf(result),
                 result?.Outcome == AuthorizationOutcome.Declined ? DeclineReason(result.Reason) : null,
@@ -150,9 +130,80 @@ public sealed class PaymentService(
             {
                 break;
             }
+
+            var now = timeProvider.GetUtcNow();
+            if (!HasTimeForAnotherAttempt(payment, now))
+            {
+                logger.LogWarning(
+                    "No time left to fail over payment {PaymentId} after {Attempts} attempts.", payment.Id, payment.Attempts.Count);
+                break;
+            }
+
+            var next = NextAvailable(remaining, payment.Id);
+            if (next is null)
+            {
+                break;
+            }
+
+            logger.LogWarning(
+                "Processor {Processor} was unavailable for payment {PaymentId}; failing over to {Next}.",
+                processor.Profile.Name,
+                payment.Id,
+                next.Profile.Name);
+            payment.StartAttempt(next.Profile.Name, now);
+            try
+            {
+                // The previous attempt's outcome and the new attempt, before the new call.
+                await unitOfWork.SaveChangesAsync(CancellationToken.None);
+            }
+            catch (ConcurrencyConflictException)
+            {
+                ReleaseIfAcquired(next);
+                return new(result, RecoveredByRetry: true);
+            }
+
+            processor = next;
         }
 
         return new(result, RecoveredByRetry: false);
+    }
+
+    // The next processor of the route whose circuit lets an attempt through (D-026).
+    private IPaymentProcessor? NextAvailable(Queue<IPaymentProcessor> remaining, Guid paymentId)
+    {
+        while (remaining.TryDequeue(out var processor))
+        {
+            if (circuitBreaker.TryAcquire(processor.Profile.Name))
+            {
+                return processor;
+            }
+
+            logger.LogInformation(
+                "Skipping processor {Processor} for payment {PaymentId}: its circuit is open.", processor.Profile.Name, paymentId);
+        }
+
+        return null;
+    }
+
+    // An answer, even a decline, means the processor works; anything else counts against it.
+    private void RecordHealth(IPaymentProcessor processor, AuthorizationResult? result)
+    {
+        if (result?.Outcome is AuthorizationOutcome.Approved or AuthorizationOutcome.Declined)
+        {
+            circuitBreaker.RecordSuccess(processor.Profile.Name);
+        }
+        else
+        {
+            circuitBreaker.RecordFailure(processor.Profile.Name);
+        }
+    }
+
+    private void ReleaseIfAcquired(IPaymentProcessor? processor)
+    {
+        if (processor is not null)
+        {
+            circuitBreaker.Release(processor.Profile.Name);
+        }
     }
 
     /// <param name="LastAnswer">The last processor's answer: null for none at all, Unavailable for an empty route.</param>
