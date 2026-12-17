@@ -33,7 +33,11 @@ public sealed class IdempotencyRecord
     /// <summary>A fingerprint of the first request, to recognize a different request reusing the key.</summary>
     public string RequestHash { get; private set; }
 
+    /// <summary>The payment the first request created, or refunded.</summary>
     public Guid PaymentId { get; private set; }
+
+    /// <summary>The refund the first request created, when the key was used for a refund.</summary>
+    public Guid? RefundId { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
 
@@ -63,6 +67,24 @@ public sealed class IdempotencyRecord
         ArgumentException.ThrowIfNullOrWhiteSpace(requestHash);
 
         return new IdempotencyRecord(merchantId, key, requestHash, paymentId, now);
+    }
+
+    /// <summary>
+    /// Records the key of a refund. It is saved together with the refund, once the processor confirmed
+    /// it, so it is completed from the start.
+    /// </summary>
+    public static IdempotencyRecord ForRefund(
+        Guid merchantId, string key, string requestHash, Guid paymentId, Guid refundId, DateTimeOffset now)
+    {
+        if (refundId == Guid.Empty)
+        {
+            throw new ArgumentException("A refund key belongs to a refund.", nameof(refundId));
+        }
+
+        var record = Start(merchantId, key, requestHash, paymentId, now);
+        record.RefundId = refundId;
+        record.CompletedAt = now;
+        return record;
     }
 
     /// <summary>The first request finished: from now on, retries get its payment back.</summary>

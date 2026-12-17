@@ -33,5 +33,6 @@ internal sealed class IdempotencyRecordConfiguration : IEntityTypeConfiguration<
 
         builder.HasOne<Merchant>().WithMany().HasForeignKey(record => record.MerchantId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Payment>().WithMany().HasForeignKey(record => record.PaymentId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<PaymentRefund>().WithMany().HasForeignKey(record => record.RefundId).OnDelete(DeleteBehavior.Restrict);
     }
 }
