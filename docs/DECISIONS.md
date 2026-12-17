@@ -295,3 +295,25 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Follow-ups:**
   - Circuit breaker per processor (plan PR 10b).
   - Resolving `Unknown` payments with a status query by `ProcessorReference` (plan PR 10c).
+
+## D-026 — Circuit breaker per processor
+
+- **Status:** Accepted · 2026-12-17
+- **Decision:**
+  - `ProcessorCircuitBreaker` is a singleton with one circuit per processor, in memory.
+    - **Closed:** counts consecutive failures. At `FailureThreshold` (5) the circuit opens.
+    - **Open:** the processor is skipped for `OpenDuration` (30 s).
+    - **Half-open:** one trial payment is let through. If it answers, the circuit closes; if it fails, the circuit opens for another whole duration.
+    - The settings are in the `CircuitBreaker` section and validated on start.
+  - **What counts:** Approved and Declined are successes, because the processor answered and a decline is the issuer's decision. Unavailable, timeout and errors are failures.
+  - **Where it applies:** only when routing new payments. Skipped processors get no attempt. If every processor of the route is skipped, the payment is `Failed` (`no_processor_available`) without any call, which is true: nothing was charged. Capture, void and refund ignore it, because only the payment's processor can do them.
+  - **The trial is never lost:**
+    - A trial acquired but not made (a key conflict, or a retry that recovered the payment) is released at once.
+    - A trial whose request died frees the circuit after another `OpenDuration`.
+  - Written by hand instead of with Polly: about a hundred lines, tested with a fake clock. Polly's pipelines wrap one call, while here the breaker decides which processors a route skips.
+  - `GET /api/v1/processors` shows each circuit, for the demo and the metrics panel (plan PR 14). The integration tests turn it off in the shared API, so one test's failures never skip processors in another.
+- **Reason:** without it, a processor that is down still costs every payment a failed attempt, and up to a whole timeout when it hangs. Skipping it after a few failures keeps payments fast, and the half-open trial brings it back on its own.
+- **Rejected alternatives:**
+  - A shared circuit in the database or a cache: every payment would read and write it, and a few instances each learning on their own is enough here.
+  - Opening on a failure rate over a time window: consecutive failures are simpler to reason about and to test, and enough for a demo.
+- **Follow-ups:** a circuit shared by every instance (Redis) when there are many; failure rates per window when traffic is high.
