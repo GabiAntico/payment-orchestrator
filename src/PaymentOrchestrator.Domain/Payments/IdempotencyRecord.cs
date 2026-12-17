@@ -8,6 +8,12 @@ public sealed class IdempotencyRecord
 {
     public const int MaxKeyLength = 255;
 
+    /// <summary>
+    /// A request still unfinished after this long has stopped (it crashed, or saving its result failed):
+    /// processor calls time out well before it.
+    /// </summary>
+    public static readonly TimeSpan AbandonedAfter = TimeSpan.FromMinutes(2);
+
     // Used by Start and by EF Core, which binds constructor parameters to properties by name.
     private IdempotencyRecord(Guid merchantId, string key, string requestHash, Guid paymentId, DateTimeOffset createdAt)
     {
@@ -63,10 +69,11 @@ public sealed class IdempotencyRecord
     }
 
     /// <summary>What to do with a new request that reuses this key.</summary>
-    public IdempotencyCheck Check(string requestHash) =>
+    public IdempotencyCheck Check(string requestHash, DateTimeOffset now) =>
         !string.Equals(requestHash, RequestHash, StringComparison.Ordinal) ? IdempotencyCheck.DifferentRequest
-        : CompletedAt is null ? IdempotencyCheck.InProgress
-        : IdempotencyCheck.Replay;
+        : CompletedAt is not null ? IdempotencyCheck.Replay
+        : now - CreatedAt >= AbandonedAfter ? IdempotencyCheck.Abandoned
+        : IdempotencyCheck.InProgress;
 }
 
 /// <summary>The answer to a request that reuses an idempotency key.</summary>
@@ -77,6 +84,9 @@ public enum IdempotencyCheck
 
     /// <summary>Same request, still being processed: the client must retry later.</summary>
     InProgress,
+
+    /// <summary>Same request, unfinished for longer than <see cref="IdempotencyRecord.AbandonedAfter"/>: it stopped.</summary>
+    Abandoned,
 
     /// <summary>The key was used for a different request: a client bug, never processed.</summary>
     DifferentRequest,

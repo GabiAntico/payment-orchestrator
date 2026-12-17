@@ -9,8 +9,13 @@ internal sealed class PaymentRepository(PaymentOrchestratorDbContext context) : 
 {
     public void Add(Payment payment) => context.Set<Payment>().Add(payment);
 
-    // Filtered by merchant as well as by id: another merchant's payment is "not found".
     public Task<Payment?> FindAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
-        context.Set<Payment>().AsNoTracking()
-            .FirstOrDefaultAsync(payment => payment.Id == paymentId && payment.MerchantId == merchantId, cancellationToken);
+        Query(merchantId, paymentId).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+
+    public Task<Payment?> FindForUpdateAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
+        Query(merchantId, paymentId).FirstOrDefaultAsync(cancellationToken);
+
+    // Filtered by merchant as well as by id: another merchant's payment is "not found".
+    private IQueryable<Payment> Query(Guid merchantId, Guid paymentId) =>
+        context.Set<Payment>().Where(payment => payment.Id == paymentId && payment.MerchantId == merchantId);
 }

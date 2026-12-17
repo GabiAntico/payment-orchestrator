@@ -80,6 +80,7 @@ stateDiagram-v2
 - Same merchant, same key, same body → the same payment is returned (`201`, with `Idempotent-Replayed: true`) and nothing is charged again.
 - Same merchant, same key, different body → `422 Unprocessable Entity` (`idempotency.key_reused`).
 - A request with the same key that is still being processed → `409 Conflict` (`idempotency.key_in_use`) with `Retry-After`.
+- A request that stopped before saving the processor's answer (a crash) is treated as abandoned after 2 minutes: the next retry gets the payment as `Unknown`, because the processor may have charged.
 
 A payment the processor declines is still created, with status `Declined` and the reason: the request worked, the issuer said no.
 

@@ -16,31 +16,42 @@ public class IdempotencyRecordTests
     {
         var record = Start();
 
-        record.Check(RequestHash).ShouldBe(IdempotencyCheck.InProgress);
+        record.Check(RequestHash, Now.AddSeconds(30)).ShouldBe(IdempotencyCheck.InProgress);
         record.CompletedAt.ShouldBeNull();
     }
 
     [Fact]
-    public void Once_completed_the_same_request_is_replayed()
+    public void Once_completed_the_same_request_is_replayed_however_old()
     {
         var record = Start();
 
         record.Complete(Now.AddSeconds(1));
 
-        record.Check(RequestHash).ShouldBe(IdempotencyCheck.Replay);
+        record.Check(RequestHash, Now.AddSeconds(2)).ShouldBe(IdempotencyCheck.Replay);
+        record.Check(RequestHash, Now.AddDays(30)).ShouldBe(IdempotencyCheck.Replay);
         record.CompletedAt.ShouldBe(Now.AddSeconds(1));
     }
 
     [Fact]
-    public void A_different_request_with_the_same_key_is_rejected_whether_completed_or_not()
+    public void A_request_unfinished_for_too_long_is_abandoned()
     {
         var record = Start();
-        record.Check("c3d4").ShouldBe(IdempotencyCheck.DifferentRequest);
+
+        record.Check(RequestHash, Now + IdempotencyRecord.AbandonedAfter - TimeSpan.FromTicks(1)).ShouldBe(IdempotencyCheck.InProgress);
+        record.Check(RequestHash, Now + IdempotencyRecord.AbandonedAfter).ShouldBe(IdempotencyCheck.Abandoned);
+    }
+
+    [Fact]
+    public void A_different_request_with_the_same_key_is_rejected_in_every_state()
+    {
+        var record = Start();
+        record.Check("c3d4", Now).ShouldBe(IdempotencyCheck.DifferentRequest);
+        record.Check("c3d4", Now.AddDays(1)).ShouldBe(IdempotencyCheck.DifferentRequest);
 
         record.Complete(Now);
 
-        record.Check("c3d4").ShouldBe(IdempotencyCheck.DifferentRequest);
-        record.Check(RequestHash.ToUpperInvariant()).ShouldBe(IdempotencyCheck.DifferentRequest);
+        record.Check("c3d4", Now).ShouldBe(IdempotencyCheck.DifferentRequest);
+        record.Check(RequestHash.ToUpperInvariant(), Now).ShouldBe(IdempotencyCheck.DifferentRequest);
     }
 
     [Fact]

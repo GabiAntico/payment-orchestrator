@@ -118,6 +118,24 @@ public class PaymentTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task A_request_that_stopped_before_saving_its_result_is_recovered_as_unknown()
+    {
+        var (client, merchantId) = await MerchantClientWithIdAsync();
+        var key = NewKey();
+        await StartRequestAsync(merchantId, key, Approved, DateTimeOffset.UtcNow - IdempotencyRecord.AbandonedAfter - TimeSpan.FromSeconds(1));
+
+        var recovered = await CreateAsync(client, Approved, key);
+        var retry = await CreateAsync(client, Approved, key);
+
+        recovered.StatusCode.ShouldBe(HttpStatusCode.Created);
+        recovered.Headers.GetValues(PaymentsController.IdempotentReplayedHeader).ShouldBe(["true"]);
+        var payment = await ReadAsync<PaymentResponse>(recovered);
+        payment.Status.ShouldBe(PaymentStatus.Unknown);
+        payment.StatusReason.ShouldBe(PaymentService.ProcessingInterrupted);
+        (await ReadAsync<PaymentResponse>(retry)).ShouldBe(payment);
+    }
+
+    [Fact]
     public async Task Concurrent_requests_with_the_same_key_create_one_payment()
     {
         var client = await MerchantClientAsync();
@@ -243,12 +261,12 @@ public class PaymentTests(ApiFactory factory)
         return (client, merchant.Id);
     }
 
-    // Leaves a key as a request that is still running would: saved, but not completed.
-    private async Task StartRequestAsync(Guid merchantId, string key, CreatePaymentRequest request)
+    // Leaves a key as a request that is still running, or that stopped, would: saved, but not completed.
+    private async Task StartRequestAsync(Guid merchantId, string key, CreatePaymentRequest request, DateTimeOffset? startedAt = null)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var command = new CreatePaymentCommand(new Money(request.Amount, request.Currency), request.PaymentMethodToken);
-        var payment = Payment.Create(merchantId, command.Amount, command.PaymentMethodToken, DateTimeOffset.UtcNow);
+        var payment = Payment.Create(merchantId, command.Amount, command.PaymentMethodToken, startedAt ?? DateTimeOffset.UtcNow);
         scope.ServiceProvider.GetRequiredService<IPaymentRepository>().Add(payment);
         scope.ServiceProvider.GetRequiredService<IIdempotencyRecordRepository>()
             .Add(IdempotencyRecord.Start(merchantId, key, command.Fingerprint(), payment.Id, payment.CreatedAt));
