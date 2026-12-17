@@ -173,3 +173,19 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Rejected alternatives:**
   - `decimal` amounts: exact, but they allow fractions of a cent and every caller must round. Minor units make an invalid amount impossible to represent.
   - A state machine library (Stateless): more indirection than a table of ten statuses needs.
+
+## D-019 — Idempotent payment creation
+
+- **Status:** Accepted · 2026-12-17
+- **Decision:**
+  - **`Idempotency-Key` header, required** on `POST /api/v1/payments`: 1 to 255 characters, chosen by the merchant (a UUID or its order id), scoped to the merchant and compared exactly (a binary collation on SQL Server, which otherwise ignores case).
+  - **The key is a database row.** Its primary key is (merchant, key), so of two concurrent requests with the same key only one can insert it; the other gets a unique constraint violation, which each provider's context turns into one `UniqueConstraintViolationException` (SQL Server errors 2627/2601, PostgreSQL `23505`).
+  - **The payment and its key are saved together, before the processor is called**, in one transaction. The key stores a SHA-256 fingerprint of the request (amount, currency, token) and the payment id; it is marked completed when the processor's answer is saved.
+  - **A reused key:** a different fingerprint → `422` (`idempotency.key_reused`); not completed yet → `409` (`idempotency.key_in_use`) with `Retry-After`; completed → the same payment, `201`, with `Idempotent-Replayed: true`. The replay returns the payment as it is now, not a stored copy of the first response.
+  - **The payment id is the processor's idempotency key**, so a retry toward the processor cannot charge twice either. Once the processor is called, the request's cancellation is ignored: its answer is always saved.
+- **Reason:** a network error after the merchant sent a payment leaves it not knowing whether the customer was charged. A retry must be safe, also when two retries arrive at the same time; only the database can decide that race for every instance of the API.
+- **Rejected alternatives:**
+  - Storing the first response body and replaying it byte for byte: a second copy of the payment that can disagree with it, and a cache to size and expire. The merchant only needs the payment.
+  - A check-then-insert without the unique key, or a lock in memory: two instances, or two threads, can both pass the check.
+  - A generic idempotency middleware for every endpoint: it cannot save the key in the same transaction as the payment.
+- **Follow-ups:** a request that dies between saving the payment and saving the processor's answer leaves the key in use (`409`) and the payment `Pending`. The status-query job of plan PR 10 resolves those payments, safely, because the processor knows the payment id. Expiring keys after some days.
