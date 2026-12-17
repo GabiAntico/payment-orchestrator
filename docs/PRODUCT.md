@@ -115,6 +115,13 @@ Every simulated processor publishes a daily **settlement file** (CSV): processor
 
 Reconciliation also resolves payments left in `Unknown`. The simulator injects a few discrepancies on purpose, so the demo has something to find.
 
+## Merchants
+
+- A merchant **registers** with a name (1 to 100 characters, trimmed) through `POST /api/v1/merchants` and receives its **API key once**, in that response. The orchestrator keeps only a hash of the key and its first 12 characters (`po_test_` plus 4), so a merchant can tell which key is in use.
+- Registration is open so that anyone can try the demo. A real orchestrator would onboard merchants after a review (KYC); that is out of scope.
+- Every other API call sends the key in the `X-Api-Key` header. A missing or invalid key gets `401 Unauthorized`.
+- `GET /api/v1/merchants/me` returns the merchant the key belongs to, never the key.
+
 ## Multi-merchant
 
 Every merchant sees only its own payments, rules, webhooks and reconciliation results. Every query filters by merchant.
@@ -122,7 +129,7 @@ Every merchant sees only its own payments, rules, webhooks and reconciliation re
 ## Security and compliance
 
 - **No card data, ever.** Payments carry a test payment method token. A real system would need PCI DSS compliance to store or transmit card numbers; this project stays out of that scope on purpose.
-- **API keys** are random, high-entropy strings shown once; only their hash is stored.
+- **API keys** are random, high-entropy strings shown once; only their hash is stored (D-016).
 - **JWT** for the panel. Rate limiting on the public API. Secrets come from environment variables or User Secrets, never from the repository.
 
 ## Out of scope

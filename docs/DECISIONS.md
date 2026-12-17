@@ -133,3 +133,16 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Migrations on startup**, behind `Database:MigrateOnStartup` (off by default): Docker Compose, the integration tests and the demo turn it on. EF Core locks the database while migrating, so instances starting together do not apply a migration twice.
 - **Reason:** the owner's machine cannot run freshly built binaries (D-013), and anyone evaluating the project should be able to run it with one command and only Docker installed.
 - **Trade-off:** in a production system with several instances and strict change control, migrations would run as a separate deployment step (an EF Core migration bundle or a reviewed SQL script), not inside the application.
+
+## D-016 — Merchant API keys and request validation
+
+- **Status:** Accepted · 2026-12-16
+- **Decision:**
+  - **Format:** `po_test_` plus 32 random bytes (256 bits) in base64url. The prefix tells people and secret scanners what the string is; `test` because every processor is simulated.
+  - **Storage:** only the SHA-256 hash of the key (unique index, used to find the merchant on each request) and a 12-character hint. The key is returned once, at registration, and never logged.
+  - **Hash choice:** a fast unsalted hash is enough because the key is random and long: there is no list of likely keys to try, unlike passwords, which need a slow, salted hash (bcrypt, Argon2). A fast hash also keeps the per-request lookup cheap.
+  - **Transport:** the `X-Api-Key` header, a dedicated ASP.NET Core authentication scheme. `Authorization: Bearer` stays free for the panel's JWT.
+  - **Secure by default:** every controller endpoint requires an authenticated merchant (`MapControllers().RequireAuthorization()`); public ones opt out with `[AllowAnonymous]`. A missing or invalid key gets an empty 401, turned into problem details, with `WWW-Authenticate: ApiKey`.
+  - **Open sign-up** (`POST /api/v1/merchants`), so anyone can try the demo. It is rate limited (next PR).
+  - **Validation:** FluentValidation validators next to the request contracts, run by one MVC action filter; invalid requests get `400` validation problem details with the correlation id. ASP.NET Core's implicit `[Required]` for non-nullable properties is turned off, so FluentValidation is the only source of rules. The domain still guards its own invariants.
+- **Follow-ups:** key rotation (several active keys per merchant), caching the key lookup.
