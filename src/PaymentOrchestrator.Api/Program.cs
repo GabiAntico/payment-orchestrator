@@ -58,6 +58,9 @@ builder.Services.AddOptions<CircuitBreakerOptions>()
 // Expires the authorizations not captured within 7 days (D-022).
 builder.Services.AddAuthorizationExpiryJob(builder.Configuration);
 
+// Asks the processors about the payments left Unknown (D-027).
+builder.Services.AddUnknownPaymentResolutionJob(builder.Configuration);
+
 // Readiness checks the dependencies needed to serve requests; liveness checks nothing (D-014).
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<PaymentOrchestratorDbContext>("database", tags: [ReadinessTag]);

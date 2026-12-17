@@ -19,6 +19,13 @@ public interface IPaymentRepository
     /// </summary>
     Task<IReadOnlyList<DueAuthorization>> FindAuthorizedBeforeAsync(
         DateTimeOffset authorizedBefore, DueAuthorization? after, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Unknown payments, of every merchant, last changed at or before <paramref name="changedBefore"/>, ordered
+    /// by that time and id: for the resolution job (D-027). Pass the last one read as <paramref name="after"/>.
+    /// </summary>
+    Task<IReadOnlyList<UnknownPayment>> FindUnknownChangedBeforeAsync(
+        DateTimeOffset changedBefore, UnknownPayment? after, int limit, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -26,3 +33,6 @@ public interface IPaymentRepository
 /// and its authorization time to page through them.
 /// </summary>
 public sealed record DueAuthorization(Guid MerchantId, Guid PaymentId, DateTimeOffset AuthorizedAt);
+
+/// <summary>An Unknown payment to resolve, with its merchant and its last change time to page through them.</summary>
+public sealed record UnknownPayment(Guid MerchantId, Guid PaymentId, DateTimeOffset UpdatedAt);

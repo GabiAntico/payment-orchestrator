@@ -152,6 +152,9 @@ public class ProcessorRoutingTests(ApiFactory factory)
         public Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken) =>
             Record(new("void", request.AuthorizationId));
 
+        public Task<AuthorizationStatusResult> GetAuthorizationAsync(Guid authorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(new AuthorizationStatusResult(AuthorizationStatus.Pending));
+
         public Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken) =>
             Record(new("refund", request.AuthorizationId));
 

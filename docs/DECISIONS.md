@@ -318,3 +318,26 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - A shared circuit in the database or a cache: every payment would read and write it, and a few instances each learning on their own is enough here.
   - Opening on a failure rate over a time window: consecutive failures are simpler to reason about and to test, and enough for a demo.
 - **Follow-ups:** a circuit shared by every instance (Redis) when there are many; failure rates per window when traffic is high.
+
+## D-027 — Resolving Unknown payments with a status query
+
+- **Status:** Accepted · 2026-12-17
+- **Decision:**
+  - `IPaymentProcessor.GetAuthorizationAsync(authorizationId)` asks the processor what it did with an authorization, by the id it was sent with: the latest attempt's id (`ProcessorReference`, D-025). The answers are `Approved`, `Declined`, `NotFound` (never processed) and `Pending` (still processing).
+  - `UnknownPaymentResolutionJob` runs at startup and then every minute, paging through `Unknown` payments last changed at least a minute ago. The paging is like the expiry job's (D-022): keyset, and each payment in its own scope and transaction.
+    - **Approved:** `Authorized`. `AuthorizedAt` is when the latest attempt started, because the processor cannot have authorized it earlier, so the 7-day expiry never outlives the processor's.
+    - **Declined:** `Declined`, with the reason.
+    - **NotFound:** `Failed` (`not_processed`), but only once the attempt started at least 10 minutes ago. Before that, the request may still be on its way, or in a queue at the processor, and a "not found" could turn into a charge.
+    - **Pending, an error, a timeout, a processor no longer configured, or an open circuit (D-026):** the payment stays `Unknown`, for the next run.
+    - A payment that never had an attempt (the request stopped before routing it) is `Failed` without asking anyone: no processor was asked, so nothing was charged.
+  - `Payment.ResolveAsAuthorized` only accepts an `Unknown` payment. The attempts keep what was seen at the time: the timeout stays a timeout.
+  - The simulated processors remember what they did with each authorization, in memory. `tok_processor_timeout` and `tok_{name}_timeout` time out after authorizing; the new `tok_processor_timeout_not_processed` times out without processing.
+- **Reason:** `Unknown` means "the customer may have been charged". Leaving it until reconciliation (the next day's settlement file) blocks the merchant: it can neither capture nor tell the customer. Most processors answer a status query in seconds.
+- **Rejected alternatives:**
+  - **Retrying the authorization with the same idempotency key:** it would answer the same question, but a processor that never got the first request would then charge, which may not be what the merchant wants minutes later.
+  - **An endpoint for the merchant to resolve a payment on demand:** possible later; the job covers every payment without the merchant doing anything.
+  - **A new index on `(Status, UpdatedAt)`:** `Unknown` payments are few, and the `(Status, AuthorizedAt)` index already finds them by its first column. An index on `UpdatedAt` would be rewritten by every change to every payment.
+- **Limits and follow-ups:**
+  - The simulator's memory is lost on restart: it then answers `NotFound` for earlier authorizations, which a real processor would not. Settlement files (plan PR 12) will need a durable record of what each simulated processor did.
+  - A payment whose processor never answers is asked every minute. When there are many, add a backoff per payment (a next-check time).
+  - Both jobs now share their paging loop. Extract it once a third job needs it.
