@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using PaymentOrchestrator.Application.Abstractions;
+using PaymentOrchestrator.Application.Routing;
 using PaymentOrchestrator.Domain.Common;
 using PaymentOrchestrator.Domain.Payments;
 
@@ -10,6 +11,7 @@ public sealed class PaymentService(
     IPaymentRepository payments,
     IIdempotencyRecordRepository idempotencyRecords,
     ProcessorRouter processors,
+    IMerchantRoutingRepository routings,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider,
     ILogger<PaymentService> logger)
@@ -42,8 +44,10 @@ public sealed class PaymentService(
 
         var payment = Payment.Create(merchantId, command.Amount, command.PaymentMethodToken, timeProvider.GetUtcNow());
 
-        // Only the route's first processor is tried until failover exists (plan PR 10).
-        var processor = processors.Route(command.Amount).FirstOrDefault();
+        // The merchant's first matching rule chooses the route (D-024). Only its first processor is tried
+        // until failover exists (plan PR 10).
+        var routing = await routings.FindAsync(merchantId, cancellationToken);
+        var processor = processors.Route(command.Amount, routing?.Match(command.Amount)).FirstOrDefault();
         if (processor is not null)
         {
             payment.RouteTo(processor.Profile.Name);

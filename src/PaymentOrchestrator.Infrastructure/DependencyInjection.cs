@@ -4,12 +4,14 @@ using Microsoft.Extensions.DependencyInjection;
 using PaymentOrchestrator.Application.Abstractions;
 using PaymentOrchestrator.Application.Merchants;
 using PaymentOrchestrator.Application.Payments;
+using PaymentOrchestrator.Application.Routing;
 using PaymentOrchestrator.Infrastructure.Merchants;
 using PaymentOrchestrator.Infrastructure.Payments;
 using PaymentOrchestrator.Infrastructure.Persistence;
 using PaymentOrchestrator.Infrastructure.Persistence.Postgres;
 using PaymentOrchestrator.Infrastructure.Persistence.SqlServer;
 using PaymentOrchestrator.Infrastructure.Processors;
+using PaymentOrchestrator.Infrastructure.Routing;
 
 namespace PaymentOrchestrator.Infrastructure;
 
@@ -61,6 +63,7 @@ public static class DependencyInjection
         services.AddScoped<IMerchantRepository, MerchantRepository>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IIdempotencyRecordRepository, IdempotencyRecordRepository>();
+        services.AddScoped<IMerchantRoutingRepository, MerchantRoutingRepository>();
         foreach (var profile in SimulatedProcessors.All)
         {
             services.AddSingleton<IPaymentProcessor>(new SimulatedProcessor(profile));

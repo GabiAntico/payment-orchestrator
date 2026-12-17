@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using PaymentOrchestrator.Application.Merchants;
 using PaymentOrchestrator.Application.Payments;
+using PaymentOrchestrator.Application.Routing;
 
 namespace PaymentOrchestrator.Application;
 
@@ -14,6 +15,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<MerchantService>();
         services.AddSingleton<ProcessorRouter>();
         services.AddScoped<PaymentService>();
+        services.AddScoped<RoutingService>();
 
         return services;
     }

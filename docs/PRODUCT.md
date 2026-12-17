@@ -93,7 +93,14 @@ The orchestrator also sends its own id to the processor as the processor's idemp
 
 Each payment is routed by the merchant's **routing rules**, evaluated in order. A rule has conditions (currency, amount range) and an ordered list of processors. Without a matching rule, the default is: processors that support the currency, cheapest first.
 
-The processor a payment is sent to is stored on it (`processor` in the API): only that processor captures, voids and refunds it, even if routing would choose another one today. `GET /api/v1/processors` lists the processors, their currencies and fees. Until routing rules exist (plan PR 9b), every payment takes the default route, whose first processor is tried; failover to the next one is plan PR 10 (D-023).
+Merchants manage their rules with `GET` and `PUT /api/v1/routing-rules` (D-024):
+
+- `PUT` replaces every rule at once, in order; an empty list goes back to the default route.
+- A rule has an optional currency, an optional amount range in minor units (inclusive; it needs a currency, because 100 ARS and 100 USD are different amounts), and 1 to 5 processors. A merchant has at most 20 rules.
+- Rules are checked when they are saved: an unknown processor (`routing.unknown_processor`), or one that does not accept the rule's currency (`routing.processor_does_not_accept_currency`), is a `422`, and the saved rules stay as they were.
+- When a payment is routed, the rule's processors that are no longer configured or do not accept the payment's currency are skipped. If none is left, the payment takes the default route instead of failing.
+
+The processor a payment is sent to is stored on it (`processor` in the API): only that processor captures, voids and refunds it, even if routing would choose another one today. `GET /api/v1/processors` lists the processors, their currencies and fees. The first processor of the route is tried; failover to the next one is plan PR 10 (D-023).
 
 A **circuit breaker** per processor skips a processor that keeps failing, for a short cool-down, instead of making every payment wait for it to time out.
 

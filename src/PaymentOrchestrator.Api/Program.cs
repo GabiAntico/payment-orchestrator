@@ -36,6 +36,7 @@ builder.Services.AddOpenApi(options =>
 {
     options.AddDocumentTransformer<ApiKeySecurityTransformer>();
     options.AddOperationTransformer<ApiKeySecurityTransformer>();
+    options.AddDocumentTransformer<NonNullableEnumsTransformer>();
 });
 
 builder.Services.AddApplication();
