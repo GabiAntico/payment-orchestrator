@@ -38,10 +38,7 @@ public sealed class PaymentsController(PaymentService payments) : ControllerBase
     {
         if (!IdempotencyRecord.IsValidKey(idempotencyKey))
         {
-            ModelState.AddModelError(
-                IdempotencyKeyHeader,
-                $"The {IdempotencyKeyHeader} header is required: 1 to {IdempotencyRecord.MaxKeyLength} visible ASCII characters, such as a UUID.");
-            return ValidationProblem(ModelState);
+            return InvalidIdempotencyKey();
         }
 
         var command = new CreatePaymentCommand(new Money(request.Amount, request.Currency), request.PaymentMethodToken);
@@ -103,6 +100,87 @@ public sealed class PaymentsController(PaymentService payments) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
     public async Task<ActionResult<PaymentResponse>> Void(Guid id, CancellationToken cancellationToken) =>
         ToResponse(await payments.VoidAsync(User.GetMerchantId(), id, cancellationToken));
+
+    /// <summary>Returns part or all of a captured payment to the customer.</summary>
+    /// <remarks>
+    /// Refunds can be partial; together they never exceed the captured amount. Send a unique
+    /// <c>Idempotency-Key</c> per refund and reuse it on retries: a retry never refunds twice (D-021).
+    /// </remarks>
+    [HttpPost("{id:guid}/refunds")]
+    [ProducesResponseType<RefundResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
+    public async Task<ActionResult<RefundResponse>> Refund(
+        Guid id,
+        [FromHeader(Name = IdempotencyKeyHeader)] string? idempotencyKey,
+        RefundPaymentRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!IdempotencyRecord.IsValidKey(idempotencyKey))
+        {
+            return InvalidIdempotencyKey();
+        }
+
+        var command = new RefundPaymentCommand(id, new Money(request.Amount, request.Currency));
+        var result = await payments.RefundAsync(User.GetMerchantId(), idempotencyKey, command, cancellationToken);
+
+        switch (result.Status)
+        {
+            case RefundPaymentStatus.Created:
+                return CreatedAtAction(
+                    nameof(GetRefund), new { id, refundId = result.Refund!.Id }, RefundResponse.From(result.Payment!, result.Refund));
+            case RefundPaymentStatus.Replayed:
+                Response.Headers[IdempotentReplayedHeader] = "true";
+                return CreatedAtAction(
+                    nameof(GetRefund), new { id, refundId = result.Refund!.Id }, RefundResponse.From(result.Payment!, result.Refund));
+            case RefundPaymentStatus.NotFound:
+                return NotFound();
+            case RefundPaymentStatus.KeyInUse:
+                Response.Headers.RetryAfter = "1";
+                return Problem(
+                    StatusCodes.Status409Conflict,
+                    KeyInUseCode,
+                    "A request with this idempotency key is being processed. Retry it later.");
+            case RefundPaymentStatus.KeyReusedWithDifferentRequest:
+                return Problem(
+                    StatusCodes.Status422UnprocessableEntity,
+                    KeyReusedCode,
+                    "This idempotency key was already used for a different request. Use a new key for a new refund.");
+            case RefundPaymentStatus.ProcessorUnavailable:
+                Response.Headers.RetryAfter = "5";
+                return Problem(
+                    StatusCodes.Status503ServiceUnavailable,
+                    ProcessorUnavailableCode,
+                    "The processor did not confirm the refund. Nothing changed: retry it with the same idempotency key.");
+            default:
+                throw new InvalidOperationException($"Unexpected result '{result.Status}'.");
+        }
+    }
+
+    /// <summary>One refund of one of the merchant's payments.</summary>
+    [HttpGet("{id:guid}/refunds/{refundId:guid}")]
+    [ProducesResponseType<RefundResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<ActionResult<RefundResponse>> GetRefund(Guid id, Guid refundId, CancellationToken cancellationToken)
+    {
+        var payment = await payments.FindAsync(User.GetMerchantId(), id, cancellationToken);
+        var refund = payment?.Refunds.FirstOrDefault(refund => refund.Id == refundId);
+
+        return refund is null ? NotFound() : RefundResponse.From(payment!, refund);
+    }
+
+    private ActionResult InvalidIdempotencyKey()
+    {
+        ModelState.AddModelError(
+            IdempotencyKeyHeader,
+            $"The {IdempotencyKeyHeader} header is required: 1 to {IdempotencyRecord.MaxKeyLength} visible ASCII characters, such as a UUID.");
+        return ValidationProblem(ModelState);
+    }
 
     // Broken rules (409/422) and concurrency conflicts (409) are answered by DomainExceptionHandler.
     private ActionResult<PaymentResponse> ToResponse(PaymentOperationResult result)

@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using PaymentOrchestrator.Domain.Common;
 using PaymentOrchestrator.Domain.Payments;
 
@@ -16,7 +14,7 @@ public sealed record CreatePaymentCommand(Money Amount, string PaymentMethodToke
     {
         var canonical = string.Create(
             CultureInfo.InvariantCulture, $"{Amount.Amount}|{(int)Amount.Currency}|{PaymentMethodToken}");
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+        return RequestFingerprint.Of(canonical);
     }
 }
 
