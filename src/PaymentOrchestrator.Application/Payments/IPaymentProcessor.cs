@@ -12,6 +12,9 @@ public interface IPaymentProcessor
 
     /// <summary>Releases the authorized amount without collecting it. True only when the processor confirmed it.</summary>
     Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Returns part or all of the captured amount. True only when the processor confirmed it.</summary>
+    Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken);
 }
 
 /// <param name="IdempotencyKey">
@@ -24,6 +27,12 @@ public sealed record AuthorizationRequest(Guid IdempotencyKey, Money Amount, str
 /// key. Repeating a capture or a void of the same payment is safe: the processor does it once.
 /// </param>
 public sealed record PaymentOperationRequest(Guid PaymentId, Money Amount);
+
+/// <param name="IdempotencyKey">
+/// The merchant's key for this refund. The processor does each refund of a payment once per key, so a
+/// retry with the same key never refunds twice.
+/// </param>
+public sealed record RefundRequest(Guid PaymentId, string IdempotencyKey, Money Amount);
 
 /// <param name="Reason">Why the payment was declined, as reported by the processor.</param>
 public sealed record AuthorizationResult(AuthorizationOutcome Outcome, string? Reason = null);

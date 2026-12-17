@@ -97,6 +97,69 @@ public sealed class PaymentService(
         ChangeAsync(merchantId, paymentId, "void", (payment, now) => payment.Void(now), processor.VoidAsync, cancellationToken);
 
     /// <summary>
+    /// Returns part or all of a captured payment, at most once per idempotency key. Like a capture, it
+    /// is checked first, then done by the processor, and saved only if the processor confirmed it (D-021).
+    /// </summary>
+    /// <exception cref="DomainException">Not refundable: not captured, another currency, more than what is left.</exception>
+    /// <exception cref="ConcurrencyConflictException">Another request changed the payment at the same time.</exception>
+    public async Task<RefundPaymentResult> RefundAsync(
+        Guid merchantId, string idempotencyKey, RefundPaymentCommand command, CancellationToken cancellationToken)
+    {
+        var requestHash = command.Fingerprint();
+        var existing = await idempotencyRecords.FindAsync(merchantId, idempotencyKey, cancellationToken);
+        if (existing is not null)
+        {
+            // A refund's key is completed when it is saved, so the only good answer is a replay. Any
+            // other means the key was used for a different request (another refund, or a payment).
+            return existing.Check(requestHash, timeProvider.GetUtcNow()) == IdempotencyCheck.Replay && existing.RefundId is { } refundId
+                ? await ReplayRefundAsync(merchantId, existing.PaymentId, refundId, cancellationToken)
+                : new(RefundPaymentStatus.KeyReusedWithDifferentRequest);
+        }
+
+        var payment = await payments.FindForUpdateAsync(merchantId, command.PaymentId, cancellationToken);
+        if (payment is null)
+        {
+            return new(RefundPaymentStatus.NotFound);
+        }
+
+        var refund = payment.Refund(command.Amount, timeProvider.GetUtcNow());
+
+        var request = new RefundRequest(payment.Id, idempotencyKey, command.Amount);
+        var confirmed = await CallProcessorAsync(
+            token => processor.RefundAsync(request, token), onTimeout: false, onError: false, "refund", payment.Id);
+        if (!confirmed)
+        {
+            // Nothing is saved. If the processor refunded without answering, the retry with the same
+            // key gets its confirmation without a second refund.
+            return new(RefundPaymentStatus.ProcessorUnavailable);
+        }
+
+        idempotencyRecords.Add(
+            IdempotencyRecord.ForRefund(merchantId, idempotencyKey, requestHash, payment.Id, refund.Id, refund.CreatedAt));
+        try
+        {
+            // The refund, the payment's new refunded amount and the key, in one transaction.
+            await unitOfWork.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (UniqueConstraintViolationException)
+        {
+            // A concurrent request with the same key saved first; the retry gets its refund.
+            return new(RefundPaymentStatus.KeyInUse);
+        }
+
+        return new(RefundPaymentStatus.Created, payment, refund);
+    }
+
+    private async Task<RefundPaymentResult> ReplayRefundAsync(
+        Guid merchantId, Guid paymentId, Guid refundId, CancellationToken cancellationToken)
+    {
+        var payment = await payments.FindAsync(merchantId, paymentId, cancellationToken)
+            ?? throw new InvalidOperationException($"The payment '{paymentId}' of an idempotency key does not exist.");
+
+        return new(RefundPaymentStatus.Replayed, payment, payment.Refunds.Single(refund => refund.Id == refundId));
+    }
+
+    /// <summary>
     /// Changes the payment in memory first, so a broken rule fails before the processor is called;
     /// then asks the processor, and saves only what it confirmed (D-020).
     /// </summary>

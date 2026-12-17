@@ -17,7 +17,7 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217183406_AddPaymentVersion";
+    public override string LastMigrationId => "20261217185716_AddRefunds";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -83,6 +83,9 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("PaymentId")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<Guid?>("RefundId")
+                    .HasColumnType("uniqueidentifier");
+
                 b.Property<string>("RequestHash")
                     .IsRequired()
                     .HasMaxLength(64)
@@ -93,6 +96,8 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("MerchantId", "Key");
 
                 b.HasIndex("PaymentId");
+
+                b.HasIndex("RefundId");
 
                 b.ToTable("IdempotencyKeys");
             });
@@ -171,6 +176,37 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Payments");
             });
 
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.PaymentRefund", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("PaymentId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.ComplexProperty(typeof(Dictionary<string, object>), "Amount", "PaymentOrchestrator.Domain.Payments.PaymentRefund.Amount#Money", b1 =>
+                    {
+                        b1.IsRequired();
+
+                        b1.Property<long>("Amount")
+                            .HasColumnType("bigint")
+                            .HasColumnName("Amount");
+
+                        b1.Property<int>("Currency")
+                            .HasColumnType("int")
+                            .HasColumnName("Currency");
+                    });
+
+                b.HasKey("Id");
+
+                b.HasIndex("PaymentId");
+
+                b.ToTable("PaymentRefunds");
+            });
+
         modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.IdempotencyRecord", b =>
             {
                 b.HasOne("PaymentOrchestrator.Domain.Merchants.Merchant", null)
@@ -184,6 +220,11 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("PaymentId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+
+                b.HasOne("PaymentOrchestrator.Domain.Payments.PaymentRefund", null)
+                    .WithMany()
+                    .HasForeignKey("RefundId")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.Payment", b =>
@@ -193,6 +234,20 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("MerchantId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.PaymentRefund", b =>
+            {
+                b.HasOne("PaymentOrchestrator.Domain.Payments.Payment", null)
+                    .WithMany("Refunds")
+                    .HasForeignKey("PaymentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.Payment", b =>
+            {
+                b.Navigation("Refunds");
             });
 #pragma warning restore 612, 618
     }

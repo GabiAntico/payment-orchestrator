@@ -23,8 +23,10 @@ internal sealed class SimulatedProcessor : IPaymentProcessor
             _ => new AuthorizationResult(AuthorizationOutcome.Approved),
         });
 
-    // Every authorization this simulator approved can be captured or voided.
+    // Every authorization this simulator approved can be captured or voided, and every capture refunded.
     public Task<bool> CaptureAsync(PaymentOperationRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
 
     public Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
+
+    public Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
 }

@@ -49,3 +49,39 @@ public sealed record PaymentResponse(
             payment.AuthorizationExpiresAt,
             payment.CapturedAt);
 }
+
+/// <param name="Amount">In minor units: 300 is 3.00. At most what is left to refund.</param>
+/// <param name="Currency">Must be the payment's currency.</param>
+public sealed record RefundPaymentRequest(long Amount, Currency Currency);
+
+public sealed class RefundPaymentRequestValidator : AbstractValidator<RefundPaymentRequest>
+{
+    public RefundPaymentRequestValidator()
+    {
+        RuleFor(request => request.Amount).GreaterThan(0);
+        RuleFor(request => request.Currency).IsInEnum();
+    }
+}
+
+/// <param name="Amount">This refund, in minor units.</param>
+/// <param name="PaymentStatus">The payment after the refund: PartiallyRefunded or Refunded.</param>
+/// <param name="PaymentRefundedAmount">Everything refunded from the payment so far, in minor units.</param>
+public sealed record RefundResponse(
+    Guid Id,
+    Guid PaymentId,
+    long Amount,
+    Currency Currency,
+    DateTimeOffset CreatedAt,
+    PaymentStatus PaymentStatus,
+    long PaymentRefundedAmount)
+{
+    public static RefundResponse From(Payment payment, PaymentRefund refund) =>
+        new(
+            refund.Id,
+            payment.Id,
+            refund.Amount.Amount,
+            refund.Amount.Currency,
+            refund.CreatedAt,
+            payment.Status,
+            payment.RefundedAmount.Amount);
+}

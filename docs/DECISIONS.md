@@ -203,3 +203,17 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - Pessimistic locking (`SELECT ... FOR UPDATE` / `UPDLOCK`) held during the processor call: it holds a database lock for up to 30 seconds, and the syntax differs per provider.
   - Saving first and calling the processor after: a processor outage would leave a payment recorded as captured that was never captured.
 - **Follow-ups:** a capture and a void racing could both reach the processor before one of them loses the save. A real processor accepts only one of them for the same authorization; the simulator accepts both. Reconciliation (plan PR 12) would report such a mismatch.
+
+## D-021 — Refunds
+
+- **Status:** Accepted · 2026-12-17
+- **Decision:**
+  - **`POST /api/v1/payments/{id}/refunds`** with an amount and its currency, and a required `Idempotency-Key`. Refunds can be partial; together they never exceed the captured amount (the domain's rule, D-018). The answer is `201` with the refund, the payment's new status and its total refunded amount; `GET .../refunds/{refundId}` reads it again.
+  - **Same flow as a capture (D-020):** the domain checks the refund first, the processor does it, and it is saved only if the processor confirmed it, in one transaction with the payment's new refunded amount and the idempotency key. Otherwise nothing changes: `503`, safe to retry.
+  - **Idempotency without an "in progress" state:** the key is saved with the refund, already completed (`IdempotencyRecord.ForRefund`, with the refund id). A retry with the same key and request gets the same refund (`201`, `Idempotent-Replayed: true`); a different request, or a key already used for a payment, gets `422`.
+  - **The merchant's key also goes to the processor**, with the payment id. If the processor refunded but its answer was lost (`503`), the retry with the same key gets the processor's confirmation without a second refund, and only then is the refund saved.
+  - **Concurrent refunds** of one payment cannot exceed the captured amount: the payment's version (D-020) lets only one of them save; the other gets `409`, or `422` if it reads the payment after the first one saved.
+  - Refunds are a table of their own (`PaymentRefunds`), always loaded with their payment, because the refundable amount depends on them.
+- **Reason:** a refund is money going back; a retry, or two refunds at once, must never return more than was collected.
+- **Rejected alternative:** saving a pending refund before calling the processor, as payment creation does (D-019). Refunds need no such state: the payment already exists, so nothing is lost if the request dies before saving, and the key sent to the processor makes the retry safe.
+- **Follow-ups:** a refund the processor made whose confirmation is never retried by the merchant is not recorded here; reconciliation (plan PR 12) reports it.

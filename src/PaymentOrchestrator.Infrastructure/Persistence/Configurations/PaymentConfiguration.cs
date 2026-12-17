@@ -43,8 +43,13 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         // Two requests changing the same payment (a capture and a void) cannot both win (D-020).
         builder.Property<int>(PaymentOrchestratorDbContext.VersionProperty).IsConcurrencyToken();
 
-        // Refunds are mapped with the refund endpoints (plan PR 8b).
-        builder.Ignore(payment => payment.Refunds);
+        // A refund belongs to its payment: it is saved and loaded with it, through the private list.
+        builder.HasMany(payment => payment.Refunds)
+            .WithOne()
+            .HasForeignKey("PaymentId")
+            .IsRequired()
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.Navigation(payment => payment.Refunds).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 
     // The currency is stored as its ISO 4217 numeric code, the enum's value (D-018).

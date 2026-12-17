@@ -131,6 +131,61 @@ public class PaymentPersistenceTests(ApiFactory factory)
         tracked.Status.ShouldBe(PaymentStatus.Captured);
     }
 
+    [Fact]
+    public async Task Refunds_are_saved_and_loaded_with_their_payment()
+    {
+        var merchantId = await RegisterMerchantAsync();
+        var payment = CapturedPayment(merchantId);
+        await SaveAsync(scope => scope.GetRequiredService<IPaymentRepository>().Add(payment));
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var tracked = await FindPaymentForUpdateAsync(scope, merchantId, payment.Id);
+            tracked.Refund(new Money(300, Currency.USD), Now.AddDays(1));
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken);
+        }
+
+        await using var reader = factory.Services.CreateAsyncScope();
+        var saved = (await reader.ServiceProvider.GetRequiredService<IPaymentRepository>()
+            .FindAsync(merchantId, payment.Id, CancellationToken))!;
+        saved.Status.ShouldBe(PaymentStatus.PartiallyRefunded);
+        saved.RefundedAmount.ShouldBe(new Money(300, Currency.USD));
+        saved.RefundableAmount.ShouldBe(new Money(750, Currency.USD));
+        saved.Refunds.ShouldHaveSingleItem().Amount.ShouldBe(new Money(300, Currency.USD));
+    }
+
+    [Fact]
+    public async Task Two_concurrent_refunds_cannot_add_up_to_more_than_the_captured_amount()
+    {
+        var merchantId = await RegisterMerchantAsync();
+        var payment = CapturedPayment(merchantId);
+        await SaveAsync(scope => scope.GetRequiredService<IPaymentRepository>().Add(payment));
+        await using var first = factory.Services.CreateAsyncScope();
+        await using var second = factory.Services.CreateAsyncScope();
+        var firstCopy = await FindPaymentForUpdateAsync(first, merchantId, payment.Id);
+        var secondCopy = await FindPaymentForUpdateAsync(second, merchantId, payment.Id);
+
+        // Each one alone fits in the 10.50 captured; together they would not.
+        firstCopy.Refund(new Money(600, Currency.USD), Now.AddDays(1));
+        secondCopy.Refund(new Money(600, Currency.USD), Now.AddDays(1));
+        await first.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken);
+
+        await Should.ThrowAsync<ConcurrencyConflictException>(
+            () => second.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken));
+        await using var reader = factory.Services.CreateAsyncScope();
+        var saved = await FindPaymentForUpdateAsync(reader, merchantId, payment.Id);
+        saved.RefundedAmount.ShouldBe(new Money(600, Currency.USD));
+        saved.Refunds.Count.ShouldBe(1);
+    }
+
+    private static Payment CapturedPayment(Guid merchantId)
+    {
+        var payment = Payment.Create(merchantId, new Money(1050, Currency.USD), "tok_approved", Now);
+        payment.Authorize(Now);
+        payment.Capture(Now);
+        return payment;
+    }
+
     private static async Task<Payment> FindPaymentForUpdateAsync(AsyncServiceScope scope, Guid merchantId, Guid paymentId) =>
         (await scope.ServiceProvider.GetRequiredService<IPaymentRepository>()
             .FindForUpdateAsync(merchantId, paymentId, CancellationToken))!;

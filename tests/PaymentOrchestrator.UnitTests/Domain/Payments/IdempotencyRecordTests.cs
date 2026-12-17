@@ -55,6 +55,20 @@ public class IdempotencyRecordTests
     }
 
     [Fact]
+    public void A_refund_key_is_completed_from_the_start_and_points_to_its_refund()
+    {
+        var refundId = Guid.CreateVersion7();
+
+        var record = IdempotencyRecord.ForRefund(Guid.CreateVersion7(), "refund-1", RequestHash, Guid.CreateVersion7(), refundId, Now);
+
+        record.RefundId.ShouldBe(refundId);
+        record.CompletedAt.ShouldBe(Now);
+        record.Check(RequestHash, Now).ShouldBe(IdempotencyCheck.Replay);
+        Should.Throw<ArgumentException>(
+            () => IdempotencyRecord.ForRefund(Guid.CreateVersion7(), "refund-2", RequestHash, Guid.CreateVersion7(), Guid.Empty, Now));
+    }
+
+    [Fact]
     public void A_key_completes_only_once()
     {
         var record = Start();
