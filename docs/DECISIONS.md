@@ -431,10 +431,10 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - `GET /api/v1/webhook-events/{eventId}` shows one delivery. The resource is named after the **event**, the id the merchant knows from the `webhook-id` header.
   - `POST /api/v1/webhook-events/{eventId}/redeliver` makes the delivery pending again, due now, **with its attempt count reset**: a new set of 8, on the same schedule (D-030). It answers `202 Accepted`: the job sends it within seconds.
     - Allowed for `Failed` (dead), `Skipped` and `Succeeded` deliveries. A merchant may have lost a delivered event on its side.
-    - Refused for a `Pending` delivery with `409 webhook.delivery_pending`: it goes out anyway. A second request would only reset its schedule.
+    - Refused for a `Pending` delivery with `409 webhook.delivery_pending`: it goes out anyway. A second request would only reset its schedule. This is checked first, so a pending delivery gets this answer even without an endpoint.
     - Refused with `422 webhook.no_endpoint` when the merchant has no endpoint: the delivery would be skipped at once.
     - A worker claiming the delivery at the same moment makes one of the two lose on `Version`: `409` for the request (D-020).
-  - The result of earlier attempts (`lastResponseStatus`, `lastError`) stays until the next attempt replaces it, so the merchant still sees why it failed.
+  - The answer or error of the last attempt (`lastResponseStatus`, `lastError`) stays until the next attempt replaces it, so the merchant still sees why it failed. `deliveredAt` is cleared: the redelivered event has not reached the endpoint yet, and a dead delivery must never show a delivery time.
   - `nextAttemptAt` is shown only while the delivery is pending.
 - **Reason:** a dead delivery is the merchant's to act on: it fixes its endpoint, then asks for the events it missed. Stripe and the Standard Webhooks providers work the same way. Keeping one delivery row per event, reset on redelivery, keeps the `webhook-id` the same, so a receiver that did get the event drops the repeat.
 - **Rejected alternatives:**

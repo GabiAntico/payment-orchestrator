@@ -57,13 +57,8 @@ public sealed partial class WebhookDeliveryService(
             return null;
         }
 
-        if (await endpoints.FindAsync(merchantId, cancellationToken) is null)
-        {
-            throw new DomainException(
-                DomainErrorCodes.NoWebhookEndpoint, "The merchant has no webhook endpoint: set one before redelivering.");
-        }
-
-        found.Delivery.Redeliver(timeProvider.GetUtcNow());
+        var hasEndpoint = await endpoints.FindAsync(merchantId, cancellationToken) is not null;
+        found.Delivery.Redeliver(timeProvider.GetUtcNow(), hasEndpoint);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return found;
     }

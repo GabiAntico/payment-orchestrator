@@ -13,6 +13,7 @@ using PaymentOrchestrator.Api.Jobs;
 using PaymentOrchestrator.Api.Webhooks;
 using PaymentOrchestrator.Application.Webhooks;
 using PaymentOrchestrator.Domain.Common;
+using PaymentOrchestrator.Domain.Payments;
 using PaymentOrchestrator.Domain.Webhooks;
 using PaymentOrchestrator.Infrastructure.Persistence;
 using Shouldly;
@@ -318,6 +319,43 @@ public class WebhookDeliveryTests(ApiFactory factory)
         (await GetDeliveryAsync(owner, eventId.ToString())).Status.ShouldBe(WebhookDeliveryStatus.Succeeded);
     }
 
+    [Fact]
+    public async Task A_pending_delivery_is_refused_as_pending_even_without_an_endpoint()
+    {
+        var time = new FakeTimeProvider(Start.AddYears(6).AddMonths(4));
+        await using var api = WithClock(time, new Receiver());
+        var client = await api.MerchantClientAsync();
+        await SetEndpointAsync(client);
+        await client.CreatePaymentAsync();
+        var eventId = (await ListAsync(client, string.Empty)).Items.ShouldHaveSingleItem().EventId;
+        (await client.DeleteAsync("/api/v1/webhook-endpoint", CancellationToken)).EnsureSuccessStatusCode();
+
+        await (await RedeliverAsync(client, eventId)).ShouldBeProblemAsync(HttpStatusCode.Conflict, DomainErrorCodes.WebhookDeliveryPending);
+    }
+
+    [Fact]
+    public async Task A_redelivery_that_races_a_worker_is_a_conflict()
+    {
+        var time = new FakeTimeProvider(Start.AddYears(6).AddMonths(5));
+        await using var api = WithClock(time, new Receiver(), services =>
+        {
+            var original = services.Last(service => service.ServiceType == typeof(IWebhookDeliveryRepository));
+            services.Remove(original);
+            services.AddScoped<IWebhookDeliveryRepository>(provider => new ChangedAfterRead(
+                (IWebhookDeliveryRepository)ActivatorUtilities.CreateInstance(provider, original.ImplementationType!),
+                provider.GetRequiredService<IServiceScopeFactory>()));
+        });
+        var client = await api.MerchantClientAsync();
+        await SetEndpointAsync(client);
+        await client.CreatePaymentAsync();
+        await RunJobAsync(api);
+        var eventId = (await ListAsync(client, string.Empty)).Items.ShouldHaveSingleItem().EventId;
+
+        await (await RedeliverAsync(client, eventId)).ShouldBeProblemAsync(HttpStatusCode.Conflict, "concurrency_conflict");
+
+        (await GetDeliveryAsync(client, eventId.ToString())).Status.ShouldBe(WebhookDeliveryStatus.Succeeded);
+    }
+
     private static async Task<WebhookEventDeliveryResponse> GetDeliveryAsync(HttpClient client, string eventId) =>
         await (await client.GetAsync($"/api/v1/webhook-events/{eventId}", CancellationToken)).ReadAsync<WebhookEventDeliveryResponse>();
 
@@ -327,11 +365,13 @@ public class WebhookDeliveryTests(ApiFactory factory)
     private static Task<HttpResponseMessage> RedeliverAsync(HttpClient client, Guid eventId) =>
         client.PostAsync($"/api/v1/webhook-events/{eventId}/redeliver", null, CancellationToken);
 
-    private WebApplicationFactory<Program> WithClock(FakeTimeProvider time, Receiver receiver) =>
+    private WebApplicationFactory<Program> WithClock(
+        FakeTimeProvider time, Receiver receiver, Action<IServiceCollection>? configure = null) =>
         factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<TimeProvider>(time);
             services.AddSingleton<IWebhookSender>(receiver);
+            configure?.Invoke(services);
         }));
 
     private static async Task<(Uri Url, string Secret)> SetEndpointAsync(HttpClient client)
@@ -373,5 +413,35 @@ public class WebhookDeliveryTests(ApiFactory factory)
             requests.Enqueue(request);
             return Task.FromResult(answer?.Invoke(request) ?? WebhookSendResult.Answered(204));
         }
+    }
+
+    // A worker claims the delivery right after the request read it: the request's save must lose.
+    private sealed class ChangedAfterRead(IWebhookDeliveryRepository inner, IServiceScopeFactory scopes) : IWebhookDeliveryRepository
+    {
+        public Task<IReadOnlyList<DueWebhookDelivery>> FindDueAsync(
+            DateTimeOffset now, DueWebhookDelivery? after, int batchSize, CancellationToken cancellationToken) =>
+            inner.FindDueAsync(now, after, batchSize, cancellationToken);
+
+        public Task<WebhookDelivery?> FindForUpdateAsync(Guid id, CancellationToken cancellationToken) =>
+            inner.FindForUpdateAsync(id, cancellationToken);
+
+        public Task<PaymentEvent> GetEventAsync(Guid eventId, CancellationToken cancellationToken) =>
+            inner.GetEventAsync(eventId, cancellationToken);
+
+        public async Task<WebhookEventDelivery?> FindForMerchantAsync(Guid merchantId, Guid eventId, CancellationToken cancellationToken)
+        {
+            var found = await inner.FindForMerchantAsync(merchantId, eventId, cancellationToken);
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<PaymentOrchestratorDbContext>().Set<WebhookDelivery>()
+                .Where(delivery => delivery.EventId == eventId)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(delivery => EF.Property<int>(delivery, "Version"), delivery => EF.Property<int>(delivery, "Version") + 1),
+                    cancellationToken);
+            return found;
+        }
+
+        public Task<IReadOnlyList<WebhookEventDelivery>> ListForMerchantAsync(
+            Guid merchantId, WebhookDeliveryStatus? status, Guid? afterEventId, int limit, CancellationToken cancellationToken) =>
+            inner.ListForMerchantAsync(merchantId, status, afterEventId, limit, cancellationToken);
     }
 }

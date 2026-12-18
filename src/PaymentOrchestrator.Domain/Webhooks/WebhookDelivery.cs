@@ -141,11 +141,14 @@ public sealed class WebhookDelivery
     }
 
     /// <summary>
-    /// Sends the event again, on request: due now, with a new set of attempts (D-031). The result of earlier
-    /// attempts stays until the next one replaces it.
+    /// Sends the event again, on request: due now, with a new set of attempts (D-031). The answer or error of
+    /// the last attempt stays until the next one replaces it; <see cref="DeliveredAt"/> is cleared, since this
+    /// delivery has not reached the endpoint yet.
     /// </summary>
-    /// <exception cref="DomainException">The delivery is pending: it is going out anyway.</exception>
-    public void Redeliver(DateTimeOffset now)
+    /// <exception cref="DomainException">
+    /// The delivery is pending, so it goes out anyway (checked first); or the merchant has no endpoint to send it to.
+    /// </exception>
+    public void Redeliver(DateTimeOffset now, bool merchantHasEndpoint)
     {
         if (Status == WebhookDeliveryStatus.Pending)
         {
@@ -153,9 +156,16 @@ public sealed class WebhookDelivery
                 DomainErrorCodes.WebhookDeliveryPending, "The delivery is pending: its next attempt is already scheduled.");
         }
 
+        if (!merchantHasEndpoint)
+        {
+            throw new DomainException(
+                DomainErrorCodes.NoWebhookEndpoint, "The merchant has no webhook endpoint: set one before redelivering.");
+        }
+
         Status = WebhookDeliveryStatus.Pending;
         Attempts = 0;
         NextAttemptAt = now;
+        DeliveredAt = null;
         UpdatedAt = now;
     }
 

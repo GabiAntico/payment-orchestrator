@@ -162,7 +162,7 @@ public class WebhookDeliveryTests
             now = delivery.NextAttemptAt;
         }
 
-        delivery.Redeliver(now.AddDays(3));
+        delivery.Redeliver(now.AddDays(3), merchantHasEndpoint: true);
 
         delivery.Status.ShouldBe(WebhookDeliveryStatus.Pending);
         delivery.Attempts.ShouldBe(0);
@@ -180,11 +180,24 @@ public class WebhookDeliveryTests
         var skipped = WebhookDelivery.For(Event());
         skipped.Skip(Now);
 
-        delivered.Redeliver(Now.AddHours(1));
-        skipped.Redeliver(Now.AddHours(1));
+        delivered.Redeliver(Now.AddHours(1), merchantHasEndpoint: true);
+        skipped.Redeliver(Now.AddHours(1), merchantHasEndpoint: true);
 
         delivered.IsDue(Now.AddHours(1)).ShouldBeTrue();
+        delivered.DeliveredAt.ShouldBeNull();
         skipped.IsDue(Now.AddHours(1)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_redelivery_needs_an_endpoint()
+    {
+        var delivery = WebhookDelivery.For(Event());
+        delivery.TryStartAttempt(Now, Lease);
+        delivery.Succeed(Now, 200);
+
+        Should.Throw<DomainException>(() => delivery.Redeliver(Now, merchantHasEndpoint: false)).Code.ShouldBe(DomainErrorCodes.NoWebhookEndpoint);
+        delivery.Status.ShouldBe(WebhookDeliveryStatus.Succeeded);
+        delivery.DeliveredAt.ShouldBe(Now);
     }
 
     [Fact]
@@ -193,7 +206,8 @@ public class WebhookDeliveryTests
         var delivery = WebhookDelivery.For(Event());
         delivery.TryStartAttempt(Now, Lease);
 
-        Should.Throw<DomainException>(() => delivery.Redeliver(Now)).Code.ShouldBe(DomainErrorCodes.WebhookDeliveryPending);
+        Should.Throw<DomainException>(() => delivery.Redeliver(Now, merchantHasEndpoint: true)).Code.ShouldBe(DomainErrorCodes.WebhookDeliveryPending);
+        Should.Throw<DomainException>(() => delivery.Redeliver(Now, merchantHasEndpoint: false)).Code.ShouldBe(DomainErrorCodes.WebhookDeliveryPending);
         delivery.Attempts.ShouldBe(1);
     }
 
