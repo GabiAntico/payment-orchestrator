@@ -359,3 +359,29 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **EF Core interceptors or change tracking diffs:** they see column changes, not domain meaning (a refund changes the status and the amount at once).
   - **A database identity column for ordering:** provider-specific to configure, and only needed per payment.
 - **Follow-ups:** payments changed before this version have no events for their earlier changes (no backfill). Delivery, signatures and retries come in plan PR 11b.
+
+## D-029 — Webhook endpoints: one per merchant, https on a public host
+
+- **Status:** Accepted · 2026-12-17
+- **Decision:**
+  - Each merchant has at most one `WebhookEndpoint` (`PUT`, `GET` and `DELETE /api/v1/webhook-endpoint`).
+    - The first `PUT` creates it and answers `201` with its **secret**, the only time it is shown.
+    - Later calls change the URL and keep the secret, so the merchant's verification keeps working.
+    - To get a new secret, delete the endpoint and create it again; rotation with two secrets at once is a follow-up.
+  - **The secret** follows Standard Webhooks: `whsec_` and 32 random bytes in base64. Deliveries will be signed with it (plan PR 11c), so receivers can use the standard's libraries.
+  - **Allowed URLs:** https, on a public host (`WebhookUrlPolicy`, checked when the URL is saved). The following are refused (`422 webhook.invalid_url`):
+    - http;
+    - credentials in the URL;
+    - `localhost`, `*.localhost`, `*.local`, `*.internal`, and single-label names;
+    - literal addresses on private or special networks (`NetworkAddresses`): loopback, RFC 1918, carrier-grade NAT, link-local (including the cloud metadata address `169.254.169.254`), unique local IPv6, multicast, documentation, and IPv4-mapped forms of them.
+  - `Webhooks:AllowHttp` and `Webhooks:AllowPrivateNetworks` lift these rules **only in Development**, to receive webhooks on the same machine. The integration tests run with the deployed rules.
+- **Reason:** the orchestrator makes HTTP requests to URLs that merchants choose. Without these rules, a merchant could make it call its own network: internal services, the database admin, or the cloud metadata endpoint, which hands out credentials. This is server-side request forgery (SSRF).
+  - Checking at save time answers a mistake at once.
+  - It is not enough on its own: a public name can later resolve to a private address (DNS rebinding). The delivery will check every resolved address again when it connects, and will not follow redirects (plan PR 11c).
+- **The secret is stored as is:**
+  - It must be readable to sign deliveries, so it cannot be hashed like an API key (D-016).
+  - Encrypting it with a key kept in the same database protects nothing against a database dump.
+  - A production deployment would encrypt it with a key in a KMS. That is a follow-up.
+- **Rejected alternatives:**
+  - **Several endpoints per merchant, each with its own event filter:** a natural extension. One is enough for the demo, and the table already has its own id.
+  - **Validating by resolving the name at save time:** DNS answers change. The real check belongs where the connection is made.
