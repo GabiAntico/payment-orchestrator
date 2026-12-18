@@ -341,3 +341,21 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - The simulator's memory is lost on restart: it then answers `NotFound` for earlier authorizations, which a real processor would not. Settlement files (plan PR 12) will need a durable record of what each simulated processor did.
   - A payment whose processor never answers is asked every minute. When there are many, add a backoff per payment (a next-check time).
   - Both jobs now share their paging loop. Extract it once a third job needs it.
+
+## D-028 — Payment events: a transactional outbox
+
+- **Status:** Accepted · 2026-12-17
+- **Decision:**
+  - Every change of a payment's status records a `PaymentEvent`, inside the domain. The `Payment` itself adds the event, at the single point every transition goes through, after the fields that go with the change are set (`AuthorizedAt`, `StatusReason`, `RefundedAmount`…). No use case can forget it.
+  - The unit of work inserts the new events of every tracked payment in the **same transaction** as the payment's change, then clears them. If the save fails, the events are detached and stay new on the payment, so a later save of the same context cannot insert them alone.
+  - An event is a snapshot: `Id` (Guid v7), `Type` (`payment.` + the status in snake_case), `Number`, status, amounts, reason, processor and `OccurredAt`. It is never changed afterwards.
+  - **Order:** each payment numbers its events (`Payment.LastEventNumber`, then `PaymentEvent.Number`), with an index on `(PaymentId, Number)`. The number is saved with the payment, whose concurrency check (D-020) lets only one change at a time take the next one.
+    - The index is not unique on purpose: two concurrent changes would both take the next number, and a unique index would reject the loser as a duplicate key (a `500`) before its concurrency conflict (a `409`). The concurrency check already rolls the loser back, its event included. The concurrency tests caught this.
+    - A timestamp is not enough: two changes can share one, and SQL Server does not order `uniqueidentifier` values by their v7 time. A test caught exactly that.
+  - `GET /api/v1/payments/{id}/events` lists them by number, scoped to the merchant.
+- **Reason:** webhooks (plan PR 11b) must announce exactly the changes that were saved. Writing the change and then publishing it is a dual write: a crash in between loses the event, and publishing first announces changes that may never be saved. The outbox makes both one transaction; the delivery worker then reads the table.
+- **Rejected alternatives:**
+  - **Events written by each use case:** easy to forget, for example in the expiry and resolution jobs.
+  - **EF Core interceptors or change tracking diffs:** they see column changes, not domain meaning (a refund changes the status and the amount at once).
+  - **A database identity column for ordering:** provider-specific to configure, and only needed per payment.
+- **Follow-ups:** payments changed before this version have no events for their earlier changes (no backfill). Delivery, signatures and retries come in plan PR 11b.

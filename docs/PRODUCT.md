@@ -142,7 +142,14 @@ A payment that stays `Unknown` is also resolved by reconciliation, with the proc
 
 ## Webhooks
 
-Every state change writes an event to an **outbox** table in the same database transaction as the change. A background service delivers the events to the merchant's webhook URL:
+Every status change writes an **event** to an outbox table in the same database transaction as the change (D-028). A saved change always has its event, and an event never describes a change that was not saved.
+
+- **Types:** `payment.` and the new status in snake_case: `payment.authorized`, `payment.declined`, `payment.failed`, `payment.unknown`, `payment.captured`, `payment.voided`, `payment.expired`, `payment.partially_refunded` and `payment.refunded`.
+- **Content:** each event has a unique `id`, a `number` (1, 2, 3… per payment, in the order the changes happened) and the payment right after the change (`data`).
+- **Not events:** failing over is not a status change, so a failed-over payment has a single `payment.authorized` event. A change the processor did not confirm is not saved, so it has no event.
+- **Where to see them:** `GET /api/v1/payments/{id}/events` lists a payment's events, oldest first.
+
+A background service delivers the events to the merchant's webhook URL (plan PR 11b):
 
 - Signed with **HMAC-SHA256** using the merchant's webhook secret, in a header with a timestamp (to reject replays).
 - Retried with **exponential backoff**; after the last attempt the event is marked as dead and visible in the panel.
