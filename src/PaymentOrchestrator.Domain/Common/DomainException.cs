@@ -26,4 +26,6 @@ public static class DomainErrorCodes
     public const string UnknownProcessor = "routing.unknown_processor";
     public const string ProcessorDoesNotAcceptCurrency = "routing.processor_does_not_accept_currency";
     public const string InvalidWebhookUrl = "webhook.invalid_url";
+    public const string WebhookDeliveryPending = "webhook.delivery_pending";
+    public const string NoWebhookEndpoint = "webhook.no_endpoint";
 }

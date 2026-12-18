@@ -34,6 +34,35 @@ public sealed partial class WebhookDeliveryService(
         DueWebhookDelivery? after, int batchSize, CancellationToken cancellationToken) =>
         deliveries.FindDueAsync(timeProvider.GetUtcNow(), after, batchSize, cancellationToken);
 
+    /// <summary>The delivery of one of the merchant's events; null when it has none.</summary>
+    public Task<WebhookEventDelivery?> FindAsync(Guid merchantId, Guid eventId, CancellationToken cancellationToken) =>
+        deliveries.FindForMerchantAsync(merchantId, eventId, cancellationToken);
+
+    /// <summary>The merchant's deliveries, newest first (D-031).</summary>
+    public Task<IReadOnlyList<WebhookEventDelivery>> ListAsync(
+        Guid merchantId, WebhookDeliveryStatus? status, Guid? afterEventId, int limit, CancellationToken cancellationToken) =>
+        deliveries.ListForMerchantAsync(merchantId, status, afterEventId, limit, cancellationToken);
+
+    /// <summary>
+    /// Sends one of the merchant's events again, with a new set of attempts (D-031). Null when the event is
+    /// not the merchant's or has no delivery.
+    /// </summary>
+    /// <exception cref="DomainException">The delivery is pending, or the merchant has no endpoint to send it to.</exception>
+    /// <exception cref="ConcurrencyConflictException">A worker changed the delivery at the same time.</exception>
+    public async Task<WebhookEventDelivery?> RedeliverAsync(Guid merchantId, Guid eventId, CancellationToken cancellationToken)
+    {
+        var found = await deliveries.FindForMerchantAsync(merchantId, eventId, cancellationToken);
+        if (found is null)
+        {
+            return null;
+        }
+
+        var hasEndpoint = await endpoints.FindAsync(merchantId, cancellationToken) is not null;
+        found.Delivery.Redeliver(timeProvider.GetUtcNow(), hasEndpoint);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return found;
+    }
+
     /// <summary>
     /// Makes one attempt of a due delivery. Delivered at least once: if the worker stops between the
     /// endpoint's answer and saving it, the delivery is sent again, with the same <c>webhook-id</c>.

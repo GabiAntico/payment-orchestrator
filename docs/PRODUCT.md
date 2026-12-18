@@ -162,8 +162,10 @@ A background service delivers each event to that URL as a `POST`, a few seconds 
 - **Delivered at least once:** an event can arrive twice, for example when the endpoint answered but the answer was lost. Receivers drop repeats by `webhook-id`.
 - **Not in order:** a retried event can arrive after a later one. The event's `number` gives each payment's order.
 - **A success** is a `2xx` answer within 10 seconds. Anything else is a failed attempt, redirects included: they are not followed.
-- **Retries:** up to 8 attempts, after 1 min, 5 min, 30 min, 2 h, 5 h, 8 h and 8 h, each with up to 10% of random delay. The last one comes about a day after the first. Then the delivery is **dead**: no more attempts are made on their own (manual redelivery comes in plan PR 11d).
+- **Retries:** up to 8 attempts, after 1 min, 5 min, 30 min, 2 h, 5 h, 8 h and 8 h, each with up to 10% of random delay. The last one comes about a day after the first. Then the delivery is **dead**: no more attempts are made on their own.
 - Events of a merchant without an endpoint are **skipped**, and are not sent if it sets one later.
+
+A merchant follows its deliveries with `GET /api/v1/webhook-events` (newest first; filter with `?status=Failed` to find the dead ones) and `GET /api/v1/webhook-events/{eventId}` (D-031). Each one shows its status, attempts, next attempt, and the last answer or error. `POST /api/v1/webhook-events/{eventId}/redeliver` sends an event again with a new set of 8 attempts and the same `webhook-id`: after fixing an endpoint, or when a delivered event was lost on the merchant's side.
 
 ## Reconciliation
 

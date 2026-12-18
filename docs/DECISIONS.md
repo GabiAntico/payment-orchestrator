@@ -419,3 +419,25 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Sending in the request that changed the payment:** a slow or down endpoint would slow down or fail the merchant's own API call, and a crash right after the commit would lose the event.
   - **A message broker (RabbitMQ, Service Bus):** the outbox would still be needed to publish reliably, and the retry schedule would live in another system. Deliveries per merchant are few enough for the database.
   - **`SELECT … FOR UPDATE SKIP LOCKED` / `READPAST`:** a cleaner claim, but different on each provider (D-014). The version check works the same on both.
+
+## D-031 — Webhook delivery status and manual redelivery
+
+- **Status:** Accepted · 2026-12-18
+- **Decision:**
+  - `GET /api/v1/webhook-events` lists the merchant's deliveries, newest first, with an optional `status` filter and keyset paging:
+    - `limit` from 1 to 100;
+    - `after` takes the last event id of the previous page;
+    - the answer carries `nextAfter`, null on the last page.
+  - `GET /api/v1/webhook-events/{eventId}` shows one delivery. The resource is named after the **event**, the id the merchant knows from the `webhook-id` header.
+  - `POST /api/v1/webhook-events/{eventId}/redeliver` makes the delivery pending again, due now, **with its attempt count reset**: a new set of 8, on the same schedule (D-030). It answers `202 Accepted`: the job sends it within seconds.
+    - Allowed for `Failed` (dead), `Skipped` and `Succeeded` deliveries. A merchant may have lost a delivered event on its side.
+    - Refused for a `Pending` delivery with `409 webhook.delivery_pending`: it goes out anyway. A second request would only reset its schedule. This is checked first, so a pending delivery gets this answer even without an endpoint.
+    - Refused with `422 webhook.no_endpoint` when the merchant has no endpoint: the delivery would be skipped at once.
+    - A worker claiming the delivery at the same moment makes one of the two lose on `Version`: `409` for the request (D-020).
+  - The answer or error of the last attempt (`lastResponseStatus`, `lastError`) stays until the next attempt replaces it, so the merchant still sees why it failed. `deliveredAt` is cleared: the redelivered event has not reached the endpoint yet, and a dead delivery must never show a delivery time.
+  - `nextAttemptAt` is shown only while the delivery is pending.
+- **Reason:** a dead delivery is the merchant's to act on: it fixes its endpoint, then asks for the events it missed. Stripe and the Standard Webhooks providers work the same way. Keeping one delivery row per event, reset on redelivery, keeps the `webhook-id` the same, so a receiver that did get the event drops the repeat.
+- **Rejected alternatives:**
+  - **A new delivery row per redelivery:** keeps the full history, but needs a history view to be useful. Logging each attempt is a follow-up.
+  - **Redelivering every dead delivery at once:** convenient after an outage, but easy to misuse. It can come with the merchant panel (plan PRs 13–14).
+  - **Offset paging (`page=3`):** rows move between pages as new deliveries arrive. The cursor does not.
