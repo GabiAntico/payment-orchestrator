@@ -33,6 +33,11 @@ public class NetworkAddressesTests
     [InlineData("ff02::1")]
     [InlineData("::ffff:127.0.0.1")]
     [InlineData("::ffff:10.0.0.1")]
+    [InlineData("::10.0.0.1")] // IPv4-compatible.
+    [InlineData("64:ff9b::a9fe:a9fe")] // 169.254.169.254 through NAT64.
+    [InlineData("64:ff9b:1::a00:1")] // Local-use NAT64.
+    [InlineData("2002:a00:1::1")] // 6to4 of 10.0.0.1.
+    [InlineData("2001:0:4136:e378::1")] // Teredo.
     public void Addresses_on_private_or_special_networks_are_not_public(string address) =>
         NetworkAddresses.IsPublic(IPAddress.Parse(address)).ShouldBeFalse();
 }

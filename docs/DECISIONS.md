@@ -373,7 +373,8 @@ Architecture, technology and process decisions, with the reasoning behind them. 
     - http;
     - credentials in the URL;
     - `localhost`, `*.localhost`, `*.local`, `*.internal`, and single-label names;
-    - literal addresses on private or special networks (`NetworkAddresses`): loopback, RFC 1918, carrier-grade NAT, link-local (including the cloud metadata address `169.254.169.254`), unique local IPv6, multicast, documentation, and IPv4-mapped forms of them.
+    - literal addresses on private or special networks (`NetworkAddresses`): loopback, RFC 1918, carrier-grade NAT, link-local (including the cloud metadata address `169.254.169.254`), unique local IPv6, multicast, documentation, and IPv4-mapped forms of them;
+    - IPv6 transition ranges that carry an IPv4 address inside (IPv4-compatible, NAT64, 6to4 and Teredo): through a gateway they can reach any IPv4 host, private ones included.
   - `Webhooks:AllowHttp` and `Webhooks:AllowPrivateNetworks` lift these rules **only in Development**, to receive webhooks on the same machine. The integration tests run with the deployed rules.
 - **Reason:** the orchestrator makes HTTP requests to URLs that merchants choose. Without these rules, a merchant could make it call its own network: internal services, the database admin, or the cloud metadata endpoint, which hands out credentials. This is server-side request forgery (SSRF).
   - Checking at save time answers a mistake at once.

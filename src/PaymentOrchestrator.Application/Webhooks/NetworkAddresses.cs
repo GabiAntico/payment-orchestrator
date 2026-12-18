@@ -28,12 +28,21 @@ public static class NetworkAddresses
         IPNetwork.Parse("224.0.0.0/4"),
         IPNetwork.Parse("240.0.0.0/4"),
 
-        // IPv6: unspecified and loopback, unique local, link-local, documentation and multicast.
-        IPNetwork.Parse("::/127"),
+        // IPv6: unspecified, loopback and IPv4-compatible (::a.b.c.d), unique local, link-local, documentation
+        // and multicast.
+        IPNetwork.Parse("::/96"),
         IPNetwork.Parse("fc00::/7"),
         IPNetwork.Parse("fe80::/10"),
         IPNetwork.Parse("2001:db8::/32"),
         IPNetwork.Parse("ff00::/8"),
+
+        // IPv6 transition mechanisms that carry an IPv4 address inside: NAT64 (well-known and local-use), 6to4
+        // and Teredo. Through a gateway they can reach any IPv4 host, private ones included; no legitimate
+        // webhook receiver needs them.
+        IPNetwork.Parse("64:ff9b::/96"),
+        IPNetwork.Parse("64:ff9b:1::/48"),
+        IPNetwork.Parse("2002::/16"),
+        IPNetwork.Parse("2001::/32"),
     ];
 
     public static bool IsPublic(IPAddress address)
