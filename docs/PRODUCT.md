@@ -149,7 +149,9 @@ Every status change writes an **event** to an outbox table in the same database 
 - **Not events:** failing over is not a status change, so a failed-over payment has a single `payment.authorized` event. A change the processor did not confirm is not saved, so it has no event.
 - **Where to see them:** `GET /api/v1/payments/{id}/events` lists a payment's events, oldest first.
 
-A background service delivers the events to the merchant's webhook URL (plan PR 11b):
+A merchant sets where it receives them with `PUT /api/v1/webhook-endpoint` (D-029). The URL must use https and point to a public host: private networks are refused, so no merchant can make the orchestrator call internal services. The first call answers with the endpoint's **secret**, shown only then.
+
+A background service delivers the events to that URL (plan PR 11c):
 
 - Signed with **HMAC-SHA256** using the merchant's webhook secret, in a header with a timestamp (to reject replays).
 - Retried with **exponential backoff**; after the last attempt the event is marked as dead and visible in the panel.

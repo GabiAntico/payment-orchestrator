@@ -17,7 +17,7 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217235949_AddPaymentEvents";
+    public override string LastMigrationId => "20261218014157_AddWebhookEndpoints";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -370,6 +370,44 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("MerchantRoutings");
             });
 
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Webhooks.WebhookEndpoint", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("MerchantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Secret")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(100)");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Url")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(500)");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MerchantId")
+                    .IsUnique();
+
+                b.ToTable("WebhookEndpoints");
+            });
+
         modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.IdempotencyRecord", b =>
             {
                 b.HasOne("PaymentOrchestrator.Domain.Merchants.Merchant", null)
@@ -431,6 +469,15 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("PaymentOrchestrator.Domain.Merchants.Merchant", null)
                     .WithOne()
                     .HasForeignKey("PaymentOrchestrator.Domain.Routing.MerchantRouting", "MerchantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Webhooks.WebhookEndpoint", b =>
+            {
+                b.HasOne("PaymentOrchestrator.Domain.Merchants.Merchant", null)
+                    .WithMany()
+                    .HasForeignKey("MerchantId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
