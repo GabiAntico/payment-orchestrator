@@ -1,3 +1,4 @@
+using PaymentOrchestrator.Domain.Common;
 using PaymentOrchestrator.Domain.Payments;
 
 namespace PaymentOrchestrator.Domain.Webhooks;
@@ -137,6 +138,25 @@ public sealed class WebhookDelivery
         }
 
         NextAttemptAt = now + (RetryDelays[Attempts - 1] * (1 + (MaxJitter * jitter)));
+    }
+
+    /// <summary>
+    /// Sends the event again, on request: due now, with a new set of attempts (D-031). The result of earlier
+    /// attempts stays until the next one replaces it.
+    /// </summary>
+    /// <exception cref="DomainException">The delivery is pending: it is going out anyway.</exception>
+    public void Redeliver(DateTimeOffset now)
+    {
+        if (Status == WebhookDeliveryStatus.Pending)
+        {
+            throw new DomainException(
+                DomainErrorCodes.WebhookDeliveryPending, "The delivery is pending: its next attempt is already scheduled.");
+        }
+
+        Status = WebhookDeliveryStatus.Pending;
+        Attempts = 0;
+        NextAttemptAt = now;
+        UpdatedAt = now;
     }
 
     /// <summary>The merchant had no endpoint when the delivery was due: nothing is sent, now or later.</summary>

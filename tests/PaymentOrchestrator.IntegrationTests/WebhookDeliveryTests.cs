@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
@@ -11,6 +12,7 @@ using Microsoft.Extensions.Time.Testing;
 using PaymentOrchestrator.Api.Jobs;
 using PaymentOrchestrator.Api.Webhooks;
 using PaymentOrchestrator.Application.Webhooks;
+using PaymentOrchestrator.Domain.Common;
 using PaymentOrchestrator.Domain.Webhooks;
 using PaymentOrchestrator.Infrastructure.Persistence;
 using Shouldly;
@@ -18,9 +20,9 @@ using Shouldly;
 namespace PaymentOrchestrator.IntegrationTests;
 
 // The job looks at every merchant's deliveries. The clock starts in 2020: after the expiry and resolution
-// tests' payments (2001 to about 2015), whose merchants have no endpoint and are only skipped, and long
-// before any other test's payments, so this job never sends theirs. Each test uses an endpoint of its own
-// and only looks at what reached it.
+// tests' payments (2001 to about 2015), whose merchants have no endpoint and are only skipped, and before
+// any other test's payments (the real clock), so this job never sends theirs. The last tests run in early
+// 2026, still before them. Each test uses an endpoint of its own and only looks at what reached it.
 public class WebhookDeliveryTests(ApiFactory factory)
 {
     private static readonly DateTimeOffset Start = new(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -198,6 +200,132 @@ public class WebhookDeliveryTests(ApiFactory factory)
         failed.NextAttemptAt.ShouldBeGreaterThanOrEqualTo(time.GetUtcNow() + WebhookDelivery.RetryDelays[0]);
         failed.NextAttemptAt.ShouldBeLessThanOrEqualTo(time.GetUtcNow() + (WebhookDelivery.RetryDelays[0] * 1.1));
     }
+
+    [Fact]
+    public async Task A_dead_delivery_is_sent_again_when_the_merchant_asks()
+    {
+        var time = new FakeTimeProvider(Start.AddYears(6));
+        var endpointUp = false;
+        var receiver = new Receiver(_ => WebhookSendResult.Answered(Volatile.Read(ref endpointUp) ? 200 : 503));
+        await using var api = WithClock(time, receiver);
+        var client = await api.MerchantClientAsync();
+        var (url, _) = await SetEndpointAsync(client);
+        await client.CreatePaymentAsync();
+        await RunJobAsync(api);
+        var eventId = receiver.To(url).ShouldHaveSingleItem().Id;
+        foreach (var delay in WebhookDelivery.RetryDelays)
+        {
+            time.Advance(delay * 1.1);
+            await RunJobAsync(api);
+        }
+
+        var dead = await GetDeliveryAsync(client, eventId);
+        dead.Status.ShouldBe(WebhookDeliveryStatus.Failed);
+        dead.Attempts.ShouldBe(WebhookDelivery.MaxAttempts);
+        dead.NextAttemptAt.ShouldBeNull();
+        dead.LastResponseStatus.ShouldBe(503);
+
+        // The merchant fixed its endpoint, found the dead delivery and asks for it again.
+        Volatile.Write(ref endpointUp, true);
+        (await ListAsync(client, "?status=Failed")).Items.ShouldHaveSingleItem().EventId.ToString().ShouldBe(eventId);
+        var redelivered = await RedeliverAsync(client, Guid.Parse(eventId));
+        redelivered.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        var pending = await redelivered.ReadAsync<WebhookEventDeliveryResponse>();
+        pending.Status.ShouldBe(WebhookDeliveryStatus.Pending);
+        pending.Attempts.ShouldBe(0);
+        pending.NextAttemptAt.ShouldBe(time.GetUtcNow());
+
+        await RunJobAsync(api);
+
+        var delivered = await GetDeliveryAsync(client, eventId);
+        delivered.Status.ShouldBe(WebhookDeliveryStatus.Succeeded);
+        delivered.Attempts.ShouldBe(1);
+        receiver.To(url).Count.ShouldBe(WebhookDelivery.MaxAttempts + 1);
+        receiver.To(url).ShouldAllBe(request => request.Id == eventId);
+    }
+
+    [Fact]
+    public async Task A_delivery_is_redelivered_only_when_it_is_not_pending_and_there_is_an_endpoint()
+    {
+        var time = new FakeTimeProvider(Start.AddYears(6).AddMonths(1));
+        var receiver = new Receiver();
+        await using var api = WithClock(time, receiver);
+        var client = await api.MerchantClientAsync();
+        var (url, _) = await SetEndpointAsync(client);
+        await client.CreatePaymentAsync();
+        var eventId = (await ListAsync(client, string.Empty)).Items.ShouldHaveSingleItem().EventId;
+
+        // Pending: it goes out anyway.
+        await (await RedeliverAsync(client, eventId)).ShouldBeProblemAsync(HttpStatusCode.Conflict, DomainErrorCodes.WebhookDeliveryPending);
+
+        // Delivered, but lost on the merchant's side: it can ask for it again.
+        await RunJobAsync(api);
+        (await RedeliverAsync(client, eventId)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        await RunJobAsync(api);
+        receiver.To(url).Count.ShouldBe(2);
+
+        // No endpoint: nowhere to send it.
+        (await client.DeleteAsync("/api/v1/webhook-endpoint", CancellationToken)).EnsureSuccessStatusCode();
+        await (await RedeliverAsync(client, eventId)).ShouldBeProblemAsync(HttpStatusCode.UnprocessableEntity, DomainErrorCodes.NoWebhookEndpoint);
+        (await GetDeliveryAsync(client, eventId.ToString())).Status.ShouldBe(WebhookDeliveryStatus.Succeeded);
+    }
+
+    [Fact]
+    public async Task The_deliveries_are_listed_newest_first_a_page_at_a_time()
+    {
+        var time = new FakeTimeProvider(Start.AddYears(6).AddMonths(2));
+        await using var api = WithClock(time, new Receiver());
+        var client = await api.MerchantClientAsync();
+        await SetEndpointAsync(client);
+        var payments = new List<Guid>();
+        for (var i = 0; i < 3; i++)
+        {
+            payments.Add((await client.CreatePaymentAsync()).Id);
+            time.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        await RunJobAsync(api);
+
+        var first = await ListAsync(client, "?status=Succeeded&limit=2");
+        first.Items.Select(item => item.PaymentId).ShouldBe([payments[2], payments[1]]);
+        first.NextAfter.ShouldBe(first.Items[^1].EventId);
+        var second = await ListAsync(client, $"?status=Succeeded&limit=2&after={first.NextAfter}");
+        second.Items.ShouldHaveSingleItem().PaymentId.ShouldBe(payments[0]);
+        second.NextAfter.ShouldBeNull();
+        (await ListAsync(client, "?status=Failed")).Items.ShouldBeEmpty();
+        (await client.GetAsync("/api/v1/webhook-events?limit=0", CancellationToken)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await client.GetAsync($"/api/v1/webhook-events?limit={WebhookEventsController.MaxPageSize + 1}", CancellationToken))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task A_merchant_sees_and_redelivers_only_its_own_events()
+    {
+        var time = new FakeTimeProvider(Start.AddYears(6).AddMonths(3));
+        await using var api = WithClock(time, new Receiver());
+        var owner = await api.MerchantClientAsync();
+        await SetEndpointAsync(owner);
+        await owner.CreatePaymentAsync();
+        await RunJobAsync(api);
+        var eventId = (await ListAsync(owner, string.Empty)).Items.ShouldHaveSingleItem().EventId;
+        var other = await api.MerchantClientAsync();
+        await SetEndpointAsync(other);
+
+        (await other.GetAsync($"/api/v1/webhook-events/{eventId}", CancellationToken)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await RedeliverAsync(other, eventId)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await ListAsync(other, string.Empty)).Items.ShouldBeEmpty();
+        (await ListAsync(other, $"?after={eventId}")).Items.ShouldBeEmpty();
+        (await GetDeliveryAsync(owner, eventId.ToString())).Status.ShouldBe(WebhookDeliveryStatus.Succeeded);
+    }
+
+    private static async Task<WebhookEventDeliveryResponse> GetDeliveryAsync(HttpClient client, string eventId) =>
+        await (await client.GetAsync($"/api/v1/webhook-events/{eventId}", CancellationToken)).ReadAsync<WebhookEventDeliveryResponse>();
+
+    private static async Task<WebhookEventDeliveryPage> ListAsync(HttpClient client, string query) =>
+        (await client.GetFromJsonAsync<WebhookEventDeliveryPage>($"/api/v1/webhook-events{query}", PaymentApi.Json, CancellationToken))!;
+
+    private static Task<HttpResponseMessage> RedeliverAsync(HttpClient client, Guid eventId) =>
+        client.PostAsync($"/api/v1/webhook-events/{eventId}/redeliver", null, CancellationToken);
 
     private WebApplicationFactory<Program> WithClock(FakeTimeProvider time, Receiver receiver) =>
         factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>

@@ -150,6 +150,53 @@ public class WebhookDeliveryTests
         Should.Throw<InvalidOperationException>(() => delivery.Skip(Now));
     }
 
+    [Fact]
+    public void A_dead_delivery_can_be_redelivered_with_a_new_set_of_attempts()
+    {
+        var delivery = WebhookDelivery.For(Event());
+        var now = Now;
+        for (var attempt = 1; attempt <= WebhookDelivery.MaxAttempts; attempt++)
+        {
+            delivery.TryStartAttempt(now, Lease);
+            delivery.Fail(now, 500, "The endpoint answered 500.", jitter: 0);
+            now = delivery.NextAttemptAt;
+        }
+
+        delivery.Redeliver(now.AddDays(3));
+
+        delivery.Status.ShouldBe(WebhookDeliveryStatus.Pending);
+        delivery.Attempts.ShouldBe(0);
+        delivery.IsDue(now.AddDays(3)).ShouldBeTrue();
+        delivery.LastResponseStatus.ShouldBe(500);
+        delivery.TryStartAttempt(now.AddDays(3), Lease).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_delivered_or_skipped_delivery_can_be_redelivered()
+    {
+        var delivered = WebhookDelivery.For(Event());
+        delivered.TryStartAttempt(Now, Lease);
+        delivered.Succeed(Now, 200);
+        var skipped = WebhookDelivery.For(Event());
+        skipped.Skip(Now);
+
+        delivered.Redeliver(Now.AddHours(1));
+        skipped.Redeliver(Now.AddHours(1));
+
+        delivered.IsDue(Now.AddHours(1)).ShouldBeTrue();
+        skipped.IsDue(Now.AddHours(1)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_pending_delivery_is_not_redelivered()
+    {
+        var delivery = WebhookDelivery.For(Event());
+        delivery.TryStartAttempt(Now, Lease);
+
+        Should.Throw<DomainException>(() => delivery.Redeliver(Now)).Code.ShouldBe(DomainErrorCodes.WebhookDeliveryPending);
+        delivery.Attempts.ShouldBe(1);
+    }
+
     private static PaymentEvent Event()
     {
         var payment = Payment.Create(Guid.CreateVersion7(), new Money(1000, Currency.USD), "tok_approved", Now);
