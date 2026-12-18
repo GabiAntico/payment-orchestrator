@@ -40,6 +40,7 @@ public class AuthorizationExpiryTests(ApiFactory factory)
         var expiredPayment = await client.GetPaymentAsync(due.Id);
         expiredPayment.Status.ShouldBe(PaymentStatus.Expired);
         expiredPayment.UpdatedAt.ShouldBe(time.GetUtcNow());
+        (await client.GetEventTypesAsync(due.Id)).ShouldBe(["payment.authorized", "payment.expired"]);
         (await client.GetPaymentAsync(captured.Id)).Status.ShouldBe(PaymentStatus.Captured);
         (await client.GetPaymentAsync(declined.Id)).Status.ShouldBe(PaymentStatus.Declined);
         (await client.GetPaymentAsync(recent.Id)).Status.ShouldBe(PaymentStatus.Authorized);

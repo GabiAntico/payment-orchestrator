@@ -34,6 +34,9 @@ public sealed class Payment
 
     private readonly List<PaymentAttempt> attempts = [];
 
+    // Status changes not saved yet: the persistence layer saves them with the payment, in the same transaction (D-028).
+    private readonly List<PaymentEvent> newEvents = [];
+
     // For EF Core, which creates the object and then sets its properties.
     private Payment() => PaymentMethodToken = string.Empty;
 
@@ -75,6 +78,18 @@ public sealed class Payment
 
     /// <summary>Every call to a processor to authorize the payment, in order.</summary>
     public IReadOnlyList<PaymentAttempt> Attempts => attempts;
+
+    /// <summary>
+    /// The status changes made since the payment was loaded or last saved, oldest first. The persistence
+    /// layer saves them in the same transaction as the payment, then calls <see cref="ClearNewEvents"/> (D-028).
+    /// </summary>
+    public IReadOnlyList<PaymentEvent> NewEvents => newEvents;
+
+    /// <summary>The number of the payment's latest event: its events are numbered 1, 2, 3… in the order they happened.</summary>
+    public int LastEventNumber { get; private set; }
+
+    /// <summary>The new events were saved: they are no longer new.</summary>
+    public void ClearNewEvents() => newEvents.Clear();
 
     /// <summary>Why the payment is Declined, Failed or Unknown, as reported by the processor.</summary>
     public string? StatusReason { get; private set; }
@@ -170,9 +185,11 @@ public sealed class Payment
     /// <summary>A processor approved the payment, or an Unknown payment turned out approved.</summary>
     public void Authorize(DateTimeOffset now)
     {
-        TransitionTo(PaymentStatus.Authorized, now);
-        AuthorizedAt = now;
-        StatusReason = null;
+        TransitionTo(PaymentStatus.Authorized, now, () =>
+        {
+            AuthorizedAt = now;
+            StatusReason = null;
+        });
     }
 
     /// <summary>
@@ -189,9 +206,11 @@ public sealed class Payment
             throw new InvalidOperationException($"Only an Unknown payment can be resolved; this one is {Status}.");
         }
 
-        TransitionTo(PaymentStatus.Authorized, now);
-        AuthorizedAt = attempts.Count > 0 ? attempts[^1].StartedAt : CreatedAt;
-        StatusReason = null;
+        TransitionTo(PaymentStatus.Authorized, now, () =>
+        {
+            AuthorizedAt = attempts.Count > 0 ? attempts[^1].StartedAt : CreatedAt;
+            StatusReason = null;
+        });
     }
 
     /// <summary>The issuer refused the payment, for example for insufficient funds.</summary>
@@ -212,8 +231,7 @@ public sealed class Payment
             throw new DomainException(DomainErrorCodes.AuthorizationExpired, "The authorization expired and can no longer be captured.");
         }
 
-        TransitionTo(PaymentStatus.Captured, now);
-        CapturedAt = now;
+        TransitionTo(PaymentStatus.Captured, now, () => CapturedAt = now);
     }
 
     /// <summary>Releases the authorized funds without collecting them.</summary>
@@ -268,15 +286,18 @@ public sealed class Payment
             throw new ArgumentException($"The reason cannot be longer than {MaxStatusReasonLength} characters.", nameof(reason));
         }
 
-        TransitionTo(to, now);
-        StatusReason = reason;
+        TransitionTo(to, now, () => StatusReason = reason);
     }
 
-    private void TransitionTo(PaymentStatus to, DateTimeOffset now)
+    // Every status change ends here, after the fields that go with it are set, and records its event (D-028).
+    private void TransitionTo(PaymentStatus to, DateTimeOffset now, Action? alsoChange = null)
     {
         EnsureCanTransition(to);
         Status = to;
         UpdatedAt = now;
+        alsoChange?.Invoke();
+        LastEventNumber++;
+        newEvents.Add(PaymentEvent.Of(this, now));
     }
 
     private void EnsureCanTransition(PaymentStatus to)

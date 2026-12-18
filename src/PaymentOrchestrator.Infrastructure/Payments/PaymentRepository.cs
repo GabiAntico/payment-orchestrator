@@ -37,6 +37,20 @@ internal sealed class PaymentRepository(PaymentOrchestratorDbContext context) : 
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<PaymentEvent>?> FindEventsAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken)
+    {
+        if (!await context.Set<Payment>().AnyAsync(payment => payment.MerchantId == merchantId && payment.Id == paymentId, cancellationToken))
+        {
+            return null;
+        }
+
+        return await context.Set<PaymentEvent>()
+            .AsNoTracking()
+            .Where(paymentEvent => paymentEvent.MerchantId == merchantId && paymentEvent.PaymentId == paymentId)
+            .OrderBy(paymentEvent => paymentEvent.Number)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<UnknownPayment>> FindUnknownChangedBeforeAsync(
         DateTimeOffset changedBefore, UnknownPayment? after, int limit, CancellationToken cancellationToken)
     {

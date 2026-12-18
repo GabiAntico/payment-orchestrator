@@ -69,6 +69,11 @@ internal static class PaymentApi
     public static async Task<PaymentResponse> GetPaymentAsync(this HttpClient client, Guid id) =>
         await (await client.GetAsync($"/api/v1/payments/{id}", CancellationToken)).ReadAsync<PaymentResponse>();
 
+    /// <summary>The types of the payment's events, oldest first, such as <c>payment.authorized</c>.</summary>
+    public static async Task<string[]> GetEventTypesAsync(this HttpClient client, Guid id) =>
+        [.. (await (await client.GetAsync($"/api/v1/payments/{id}/events", CancellationToken)).ReadAsync<List<PaymentEventResponse>>())
+            .Select(paymentEvent => paymentEvent.Type)];
+
     /// <summary>The same payment, attempts included: records compare their lists by reference.</summary>
     public static void ShouldBeSamePaymentAs(this PaymentResponse actual, PaymentResponse expected)
     {

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using PaymentOrchestrator.Application.Abstractions;
+using PaymentOrchestrator.Domain.Payments;
 
 namespace PaymentOrchestrator.Infrastructure.Persistence;
 
@@ -21,6 +22,7 @@ public abstract class PaymentOrchestratorDbContext(DbContextOptions options) : D
 
     async Task IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken)
     {
+        var events = AddNewPaymentEvents();
         IncrementVersions();
         try
         {
@@ -28,16 +30,47 @@ public abstract class PaymentOrchestratorDbContext(DbContextOptions options) : D
         }
         catch (DbUpdateConcurrencyException exception)
         {
+            Detach(events);
             throw new ConcurrencyConflictException(exception);
         }
         catch (DbUpdateException exception) when (IsUniqueConstraintViolation(exception.InnerException))
         {
+            Detach(events);
             throw new UniqueConstraintViolationException(exception);
+        }
+        catch
+        {
+            Detach(events);
+            throw;
+        }
+
+        foreach (var payment in ChangeTracker.Entries<Payment>())
+        {
+            payment.Entity.ClearNewEvents();
         }
     }
 
     /// <summary>Whether the database rejected a row because its unique key already exists.</summary>
     protected abstract bool IsUniqueConstraintViolation(Exception? exception);
+
+    // The transactional outbox (D-028): each status change a payment recorded is inserted in the same
+    // transaction as the change itself.
+    private List<PaymentEvent> AddNewPaymentEvents()
+    {
+        var events = ChangeTracker.Entries<Payment>().SelectMany(payment => payment.Entity.NewEvents).ToList();
+        Set<PaymentEvent>().AddRange(events);
+        return events;
+    }
+
+    // Nothing was saved: the events stay new on their payments, and are not left behind to be inserted
+    // by a later save on their own.
+    private void Detach(List<PaymentEvent> events)
+    {
+        foreach (var paymentEvent in events)
+        {
+            Entry(paymentEvent).State = EntityState.Detached;
+        }
+    }
 
     // The UPDATE then says "WHERE Version = <the value read>": if another request saved the row
     // first, no row matches and EF Core reports a concurrency conflict.

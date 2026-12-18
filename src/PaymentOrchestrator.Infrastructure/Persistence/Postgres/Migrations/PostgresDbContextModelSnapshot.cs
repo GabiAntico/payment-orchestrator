@@ -17,7 +17,7 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217210117_AddPaymentAttempts";
+    public override string LastMigrationId => "20261217235951_AddPaymentEvents";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -114,6 +114,9 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("LastEventNumber")
+                    .HasColumnType("integer");
 
                 b.Property<Guid>("MerchantId")
                     .HasColumnType("uuid");
@@ -228,6 +231,78 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("PaymentAttempts");
             });
 
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.PaymentEvent", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("MerchantId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Number")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset>("OccurredAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("PaymentId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Processor")
+                    .HasMaxLength(20)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("StatusReason")
+                    .HasMaxLength(100)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(40)");
+
+                b.ComplexProperty(typeof(Dictionary<string, object>), "Amount", "PaymentOrchestrator.Domain.Payments.PaymentEvent.Amount#Money", b1 =>
+                    {
+                        b1.IsRequired();
+
+                        b1.Property<long>("Amount")
+                            .HasColumnType("bigint")
+                            .HasColumnName("Amount");
+
+                        b1.Property<int>("Currency")
+                            .HasColumnType("integer")
+                            .HasColumnName("Currency");
+                    });
+
+                b.ComplexProperty(typeof(Dictionary<string, object>), "RefundedAmount", "PaymentOrchestrator.Domain.Payments.PaymentEvent.RefundedAmount#Money", b1 =>
+                    {
+                        b1.IsRequired();
+
+                        b1.Property<long>("Amount")
+                            .HasColumnType("bigint")
+                            .HasColumnName("RefundedAmount");
+
+                        b1.Property<int>("Currency")
+                            .HasColumnType("integer")
+                            .HasColumnName("RefundedCurrency");
+                    });
+
+                b.HasKey("Id");
+
+                b.HasIndex("PaymentId", "Number");
+
+                b.ToTable("PaymentEvents");
+            });
+
         modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.PaymentRefund", b =>
             {
                 b.Property<Guid>("Id")
@@ -327,6 +402,15 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
             {
                 b.HasOne("PaymentOrchestrator.Domain.Payments.Payment", null)
                     .WithMany("Attempts")
+                    .HasForeignKey("PaymentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.PaymentEvent", b =>
+            {
+                b.HasOne("PaymentOrchestrator.Domain.Payments.Payment", null)
+                    .WithMany()
                     .HasForeignKey("PaymentId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
