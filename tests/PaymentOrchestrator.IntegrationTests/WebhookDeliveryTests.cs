@@ -167,6 +167,38 @@ public class WebhookDeliveryTests(ApiFactory factory)
         received.Select(request => request.Id).Distinct().Count().ShouldBe(12);
     }
 
+    [Fact]
+    public async Task A_delivery_that_cannot_be_prepared_is_retried_on_the_schedule()
+    {
+        var time = new FakeTimeProvider(Start.AddYears(5));
+        var receiver = new Receiver();
+        await using var api = WithClock(time, receiver);
+        var client = await api.MerchantClientAsync();
+        var (url, _) = await SetEndpointAsync(client);
+        var payment = await client.CreatePaymentAsync();
+
+        // A secret that cannot sign: the attempt fails before anything is sent.
+        await using (var scope = api.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<PaymentOrchestratorDbContext>().Set<WebhookEndpoint>()
+                .Where(endpoint => endpoint.Url == url.AbsoluteUri)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(endpoint => endpoint.Secret, "not a secret"), CancellationToken);
+        }
+
+        await RunJobAsync(api);
+
+        var eventId = (await client.GetFromJsonAsync<JsonArray>($"/api/v1/payments/{payment.Id}/events", CancellationToken))!
+            .Single()!["id"]!.GetValue<string>();
+        var failed = await DeliveryAsync(api, eventId);
+        receiver.To(url).ShouldBeEmpty();
+        failed.Status.ShouldBe(WebhookDeliveryStatus.Pending);
+        failed.Attempts.ShouldBe(1);
+        failed.LastError.ShouldBe("The delivery could not be prepared.");
+        // Due after the first retry delay, not when the 2-minute lease ends.
+        failed.NextAttemptAt.ShouldBeGreaterThanOrEqualTo(time.GetUtcNow() + WebhookDelivery.RetryDelays[0]);
+        failed.NextAttemptAt.ShouldBeLessThanOrEqualTo(time.GetUtcNow() + (WebhookDelivery.RetryDelays[0] * 1.1));
+    }
+
     private WebApplicationFactory<Program> WithClock(FakeTimeProvider time, Receiver receiver) =>
         factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {

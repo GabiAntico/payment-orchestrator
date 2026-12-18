@@ -397,6 +397,8 @@ Architecture, technology and process decisions, with the reasoning behind them. 
     2. **sends** it, signed (Standard Webhooks; see PRODUCT), with a 10-second timeout;
     3. **records** the result: `Succeeded` on a `2xx`; otherwise due again after the next delay of the schedule. After 8 attempts it is `Failed` (dead).
     - If the worker stops between 1 and 3, the lease ends and the delivery is due again. If that was the eighth attempt, it is marked `Failed` without sending.
+    - If preparing the request fails after the claim (loading the event, signing), the attempt is recorded as failed with the normal delay. Otherwise the delivery would come back with every lease and use up its 8 attempts in about 16 minutes.
+    - If recording the result meets a version conflict, someone else changed the delivery meanwhile: their change stands.
   - **Retry schedule:** 1 min, 5 min, 30 min, 2 h, 5 h, 8 h, 8 h, each with up to 10% of jitter. The last attempt comes about 24 hours after the first: an endpoint down for a day still gets its events.
   - **No endpoint when due:** the delivery is `Skipped`, for good.
   - **The connection is checked again (SSRF):**

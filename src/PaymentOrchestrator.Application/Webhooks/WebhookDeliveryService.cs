@@ -80,7 +80,12 @@ public sealed partial class WebhookDeliveryService(
             LogAttemptFailed(delivery.Id, delivery.Attempts, result.Error);
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // A conflict here means someone else changed the delivery during the attempt: their change stands,
+        // and this result is dropped.
+        if (!await TrySaveAsync(cancellationToken))
+        {
+            return WebhookDeliveryOutcome.NotDue;
+        }
 
         return delivery.Status switch
         {
@@ -104,14 +109,24 @@ public sealed partial class WebhookDeliveryService(
             return WebhookSendResult.NoAnswer(exception.Message);
         }
 
-        var paymentEvent = await deliveries.GetEventAsync(eventId, cancellationToken);
-        var body = JsonSerializer.Serialize(PaymentEventPayload.From(paymentEvent), Json);
-        var id = paymentEvent.Id.ToString();
-        var timestamp = now.ToUnixTimeSeconds();
+        WebhookRequest request;
+        try
+        {
+            var paymentEvent = await deliveries.GetEventAsync(eventId, cancellationToken);
+            var body = JsonSerializer.Serialize(PaymentEventPayload.From(paymentEvent), Json);
+            var id = paymentEvent.Id.ToString();
+            var timestamp = now.ToUnixTimeSeconds();
+            request = new WebhookRequest(url, id, timestamp, body, WebhookSignature.Sign(endpoint.Secret, id, timestamp, body));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The attempt is already claimed: record it as failed, so the retry follows the schedule
+            // instead of coming back with every lease and using up the attempts in minutes.
+            LogPreparationFailed(exception, eventId);
+            return WebhookSendResult.NoAnswer("The delivery could not be prepared.");
+        }
 
-        return await sender.SendAsync(
-            new WebhookRequest(url, id, timestamp, body, WebhookSignature.Sign(endpoint.Secret, id, timestamp, body)),
-            cancellationToken);
+        return await sender.SendAsync(request, cancellationToken);
     }
 
     // A conflict means another worker claimed the delivery first: it is that worker's now.
@@ -130,6 +145,9 @@ public sealed partial class WebhookDeliveryService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Webhook delivery {DeliveryId} failed on attempt {Attempt}: {Error}")]
     private partial void LogAttemptFailed(Guid deliveryId, int attempt, string? error);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Could not prepare the webhook delivery of event {EventId}.")]
+    private partial void LogPreparationFailed(Exception exception, Guid eventId);
 }
 
 public enum WebhookDeliveryOutcome
