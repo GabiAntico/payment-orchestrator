@@ -53,6 +53,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // One shared circuit per processor would let a test's failures skip processors in another test:
         // CircuitBreakerTests turns it on in an API of its own.
         builder.UseSetting("CircuitBreaker:Enabled", "false");
+
+        // The tests run as Development, which allows local webhook receivers: they check the deployed rules.
+        builder.UseSetting("Webhooks:AllowHttp", "false");
+        builder.UseSetting("Webhooks:AllowPrivateNetworks", "false");
     }
 
     public override async ValueTask DisposeAsync()

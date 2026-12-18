@@ -11,6 +11,7 @@ using PaymentOrchestrator.Api.RateLimiting;
 using PaymentOrchestrator.Api.Validation;
 using PaymentOrchestrator.Application;
 using PaymentOrchestrator.Application.Payments;
+using PaymentOrchestrator.Application.Webhooks;
 using PaymentOrchestrator.Infrastructure;
 using PaymentOrchestrator.Infrastructure.Persistence;
 using Scalar.AspNetCore;
@@ -57,6 +58,9 @@ builder.Services.AddOptions<CircuitBreakerOptions>()
 
 // Expires the authorizations not captured within 7 days (D-022).
 builder.Services.AddAuthorizationExpiryJob(builder.Configuration);
+
+// Which webhook URLs merchants may set (D-029).
+builder.Services.AddOptions<WebhookOptions>().Bind(builder.Configuration.GetSection(WebhookOptions.SectionName));
 
 // Asks the processors about the payments left Unknown (D-027).
 builder.Services.AddUnknownPaymentResolutionJob(builder.Configuration);
