@@ -79,6 +79,22 @@ public sealed class PaymentsController(PaymentService payments) : ControllerBase
         return payment is null ? NotFound() : PaymentResponse.From(payment);
     }
 
+    /// <summary>The payment's status changes, oldest first.</summary>
+    /// <remarks>
+    /// Each change is saved with its event in one transaction, so the list is complete from the first change
+    /// on (D-028). Payments changed before events existed only list their later changes.
+    /// </remarks>
+    [HttpGet("{id:guid}/events")]
+    [ProducesResponseType<IReadOnlyList<PaymentEventResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<ActionResult<IReadOnlyList<PaymentEventResponse>>> Events(Guid id, CancellationToken cancellationToken)
+    {
+        var events = await payments.FindEventsAsync(User.GetMerchantId(), id, cancellationToken);
+
+        return events is null ? NotFound() : events.Select(PaymentEventResponse.From).ToList();
+    }
+
     /// <summary>Collects the whole authorized amount.</summary>
     /// <remarks>Only an Authorized payment whose authorization has not expired (7 days) can be captured.</remarks>
     [HttpPost("{id:guid}/capture")]

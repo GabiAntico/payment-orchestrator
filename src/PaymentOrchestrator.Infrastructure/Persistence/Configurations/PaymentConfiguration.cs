@@ -9,7 +9,7 @@ namespace PaymentOrchestrator.Infrastructure.Persistence.Configurations;
 internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
 {
     // The longest status name, PartiallyRefunded, has 17 characters.
-    private const int StatusMaxLength = 20;
+    internal const int StatusMaxLength = 20;
 
     public void Configure(EntityTypeBuilder<Payment> builder)
     {
@@ -68,6 +68,9 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             .IsRequired()
             .OnDelete(DeleteBehavior.Restrict);
         builder.Navigation(payment => payment.Attempts).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // Saved by the unit of work as PaymentEvents rows, not as a relationship (D-028).
+        builder.Ignore(payment => payment.NewEvents);
     }
 
     // The currency is stored as its ISO 4217 numeric code, the enum's value (D-018).

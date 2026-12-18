@@ -41,6 +41,9 @@ public class UnknownPaymentResolutionTests(ApiFactory factory)
         resolved.AuthorizedAt.ShouldBe(payment.Attempts[0].StartedAt);
         resolved.UpdatedAt.ShouldBe(time.GetUtcNow());
         (await client.PostAsync($"/api/v1/payments/{payment.Id}/capture", null, CancellationToken)).EnsureSuccessStatusCode();
+
+        // The merchant learns it from the events: it never asked.
+        (await client.GetEventTypesAsync(payment.Id)).ShouldBe(["payment.unknown", "payment.authorized", "payment.captured"]);
     }
 
     [Fact]

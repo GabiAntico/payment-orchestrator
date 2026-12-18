@@ -242,6 +242,10 @@ public sealed class PaymentService(
     public Task<Payment?> FindAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
         payments.FindAsync(merchantId, paymentId, cancellationToken);
 
+    /// <summary>The status changes of the merchant's payment, oldest first; null if it does not exist or belongs to another merchant.</summary>
+    public Task<IReadOnlyList<PaymentEvent>?> FindEventsAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
+        payments.FindEventsAsync(merchantId, paymentId, cancellationToken);
+
     /// <summary>Collects the whole authorized amount.</summary>
     /// <exception cref="DomainException">The payment is not Authorized, or its authorization expired.</exception>
     public Task<PaymentOperationResult> CaptureAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
