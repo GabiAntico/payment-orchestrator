@@ -85,14 +85,14 @@ public sealed class PaymentsController(PaymentService payments) : ControllerBase
     /// on (D-028). Payments changed before events existed only list their later changes.
     /// </remarks>
     [HttpGet("{id:guid}/events")]
-    [ProducesResponseType<IReadOnlyList<PaymentEventResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<IReadOnlyList<PaymentEventPayload>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
-    public async Task<ActionResult<IReadOnlyList<PaymentEventResponse>>> Events(Guid id, CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<PaymentEventPayload>>> Events(Guid id, CancellationToken cancellationToken)
     {
         var events = await payments.FindEventsAsync(User.GetMerchantId(), id, cancellationToken);
 
-        return events is null ? NotFound() : events.Select(PaymentEventResponse.From).ToList();
+        return events is null ? NotFound() : events.Select(PaymentEventPayload.From).ToList();
     }
 
     /// <summary>Collects the whole authorized amount.</summary>

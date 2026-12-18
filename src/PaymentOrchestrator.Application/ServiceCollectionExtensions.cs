@@ -20,6 +20,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<RoutingService>();
         services.AddSingleton<WebhookUrlPolicy>();
         services.AddScoped<WebhookEndpointService>();
+        services.AddScoped<WebhookDeliveryService>();
 
         return services;
     }

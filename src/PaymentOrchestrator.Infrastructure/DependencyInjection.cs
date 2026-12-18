@@ -67,6 +67,8 @@ public static class DependencyInjection
         services.AddScoped<IIdempotencyRecordRepository, IdempotencyRecordRepository>();
         services.AddScoped<IMerchantRoutingRepository, MerchantRoutingRepository>();
         services.AddScoped<IWebhookEndpointRepository, WebhookEndpointRepository>();
+        services.AddScoped<IWebhookDeliveryRepository, WebhookDeliveryRepository>();
+        services.AddSingleton<IWebhookSender, HttpWebhookSender>();
         foreach (var profile in SimulatedProcessors.All)
         {
             services.AddSingleton<IPaymentProcessor>(new SimulatedProcessor(profile));

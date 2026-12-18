@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using PaymentOrchestrator.Application.Abstractions;
 using PaymentOrchestrator.Domain.Payments;
+using PaymentOrchestrator.Domain.Webhooks;
 
 namespace PaymentOrchestrator.Infrastructure.Persistence;
 
@@ -22,7 +23,7 @@ public abstract class PaymentOrchestratorDbContext(DbContextOptions options) : D
 
     async Task IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken)
     {
-        var events = AddNewPaymentEvents();
+        var added = AddNewPaymentEvents();
         IncrementVersions();
         try
         {
@@ -30,17 +31,17 @@ public abstract class PaymentOrchestratorDbContext(DbContextOptions options) : D
         }
         catch (DbUpdateConcurrencyException exception)
         {
-            Detach(events);
+            Detach(added);
             throw new ConcurrencyConflictException(exception);
         }
         catch (DbUpdateException exception) when (IsUniqueConstraintViolation(exception.InnerException))
         {
-            Detach(events);
+            Detach(added);
             throw new UniqueConstraintViolationException(exception);
         }
         catch
         {
-            Detach(events);
+            Detach(added);
             throw;
         }
 
@@ -55,20 +56,23 @@ public abstract class PaymentOrchestratorDbContext(DbContextOptions options) : D
 
     // The transactional outbox (D-028): each status change a payment recorded is inserted in the same
     // transaction as the change itself.
-    private List<PaymentEvent> AddNewPaymentEvents()
+    // Each new event and its webhook delivery are inserted with the change that made it: the outbox (D-028, D-030).
+    private List<object> AddNewPaymentEvents()
     {
         var events = ChangeTracker.Entries<Payment>().SelectMany(payment => payment.Entity.NewEvents).ToList();
+        var deliveries = events.Select(WebhookDelivery.For).ToList();
         Set<PaymentEvent>().AddRange(events);
-        return events;
+        Set<WebhookDelivery>().AddRange(deliveries);
+        return [.. events, .. deliveries];
     }
 
-    // Nothing was saved: the events stay new on their payments, and are not left behind to be inserted
-    // by a later save on their own.
-    private void Detach(List<PaymentEvent> events)
+    // Nothing was saved: the events stay new on their payments, and neither they nor their deliveries are
+    // left behind to be inserted by a later save on their own.
+    private void Detach(List<object> added)
     {
-        foreach (var paymentEvent in events)
+        foreach (var entity in added)
         {
-            Entry(paymentEvent).State = EntityState.Detached;
+            Entry(entity).State = EntityState.Detached;
         }
     }
 

@@ -11,4 +11,9 @@
     <ProjectReference Include="..\PaymentOrchestrator.Application\PaymentOrchestrator.Application.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The webhook sender and its connection guard are internal: tested directly. -->
+    <InternalsVisibleTo Include="PaymentOrchestrator.UnitTests" />
+  </ItemGroup>
+
 </Project>

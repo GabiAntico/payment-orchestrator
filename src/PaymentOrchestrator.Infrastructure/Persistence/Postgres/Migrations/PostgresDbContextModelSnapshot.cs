@@ -17,7 +17,7 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218014159_AddWebhookEndpoints";
+    public override string LastMigrationId => "20261218150902_AddWebhookDeliveries";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -369,6 +369,64 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("MerchantRoutings");
             });
 
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Webhooks.WebhookDelivery", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset?>("DeliveredAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("EventId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset?>("LastAttemptAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<int?>("LastResponseStatus")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("MerchantId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("NextAttemptAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EventId")
+                    .IsUnique();
+
+                b.HasIndex("MerchantId");
+
+                b.HasIndex("Status", "NextAttemptAt");
+
+                b.ToTable("WebhookDeliveries");
+            });
+
         modelBuilder.Entity("PaymentOrchestrator.Domain.Webhooks.WebhookEndpoint", b =>
             {
                 b.Property<Guid>("Id")
@@ -468,6 +526,21 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("PaymentOrchestrator.Domain.Merchants.Merchant", null)
                     .WithOne()
                     .HasForeignKey("PaymentOrchestrator.Domain.Routing.MerchantRouting", "MerchantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Webhooks.WebhookDelivery", b =>
+            {
+                b.HasOne("PaymentOrchestrator.Domain.Payments.PaymentEvent", null)
+                    .WithOne()
+                    .HasForeignKey("PaymentOrchestrator.Domain.Webhooks.WebhookDelivery", "EventId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("PaymentOrchestrator.Domain.Merchants.Merchant", null)
+                    .WithMany()
+                    .HasForeignKey("MerchantId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
