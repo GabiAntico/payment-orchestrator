@@ -160,11 +160,11 @@ public class PaymentEventTests(ApiFactory factory)
         (await owner.GetAsync($"/api/v1/payments/{Guid.NewGuid()}/events", CancellationToken)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
-    private static async Task<List<PaymentEventResponse>> EventsAsync(HttpClient client, Guid paymentId)
+    private static async Task<List<PaymentEventPayload>> EventsAsync(HttpClient client, Guid paymentId)
     {
         var response = await client.GetAsync($"/api/v1/payments/{paymentId}/events", CancellationToken);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        return await response.ReadAsync<List<PaymentEventResponse>>();
+        return await response.ReadAsync<List<PaymentEventPayload>>();
     }
 
     private static Task<HttpResponseMessage> RefundAsync(HttpClient client, Guid paymentId, long amount)

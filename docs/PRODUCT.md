@@ -151,10 +151,19 @@ Every status change writes an **event** to an outbox table in the same database 
 
 A merchant sets where it receives them with `PUT /api/v1/webhook-endpoint` (D-029). The URL must use https and point to a public host: private networks are refused, so no merchant can make the orchestrator call internal services. The first call answers with the endpoint's **secret**, shown only then.
 
-A background service delivers the events to that URL (plan PR 11c):
+A background service delivers each event to that URL as a `POST`, a few seconds after it happens (D-030):
 
-- Signed with **HMAC-SHA256** using the merchant's webhook secret, in a header with a timestamp (to reject replays).
-- Retried with **exponential backoff**; after the last attempt the event is marked as dead and visible in the panel.
+- **The body** is the event exactly as `GET /api/v1/payments/{id}/events` shows it.
+- **Signed** as the [Standard Webhooks](https://www.standardwebhooks.com/) specification says, so its libraries can verify it. The headers are:
+  - `webhook-id`: the event's id, the same on every attempt;
+  - `webhook-timestamp`: when the attempt was made, in Unix seconds;
+  - `webhook-signature`: `v1,` and the base64 HMAC-SHA256 of `{id}.{timestamp}.{body}`, keyed with the secret.
+  - A receiver checks the signature, and rejects timestamps more than a few minutes old to stop replays.
+- **Delivered at least once:** an event can arrive twice, for example when the endpoint answered but the answer was lost. Receivers drop repeats by `webhook-id`.
+- **Not in order:** a retried event can arrive after a later one. The event's `number` gives each payment's order.
+- **A success** is a `2xx` answer within 10 seconds. Anything else is a failed attempt, redirects included: they are not followed.
+- **Retries:** up to 8 attempts, after 1 min, 5 min, 30 min, 2 h, 5 h, 8 h and 8 h, each with up to 10% of random delay. The last one comes about a day after the first. Then the delivery is **dead**: no more attempts are made on their own (manual redelivery comes in plan PR 11d).
+- Events of a merchant without an endpoint are **skipped**, and are not sent if it sets one later.
 
 ## Reconciliation
 

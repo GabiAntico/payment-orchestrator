@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using PaymentOrchestrator.Api.Authentication;
 using PaymentOrchestrator.Api.Merchants;
 using PaymentOrchestrator.Api.Payments;
+using PaymentOrchestrator.Application.Payments;
 using PaymentOrchestrator.Domain.Common;
 using Shouldly;
 
@@ -71,7 +72,7 @@ internal static class PaymentApi
 
     /// <summary>The types of the payment's events, oldest first, such as <c>payment.authorized</c>.</summary>
     public static async Task<string[]> GetEventTypesAsync(this HttpClient client, Guid id) =>
-        [.. (await (await client.GetAsync($"/api/v1/payments/{id}/events", CancellationToken)).ReadAsync<List<PaymentEventResponse>>())
+        [.. (await (await client.GetAsync($"/api/v1/payments/{id}/events", CancellationToken)).ReadAsync<List<PaymentEventPayload>>())
             .Select(paymentEvent => paymentEvent.Type)];
 
     /// <summary>The same payment, attempts included: records compare their lists by reference.</summary>

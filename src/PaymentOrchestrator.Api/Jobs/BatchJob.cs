@@ -42,6 +42,12 @@ public abstract class BatchJob<TItem, TOptions> : BackgroundService
     protected ILogger Logger { get; }
 
     /// <summary>
+    /// How many items of a page are handled at once. 1 by default: one after another. A job whose items
+    /// wait on the network raises it, so one slow item does not hold up the rest.
+    /// </summary>
+    protected virtual int MaxParallelism => 1;
+
+    /// <summary>
     /// Handles every item due now. Returns how many changed something (<see cref="HandleAsync"/> returned
     /// true). An item that fails is logged and left for the next run; the others go on.
     /// </summary>
@@ -59,22 +65,23 @@ public abstract class BatchJob<TItem, TOptions> : BackgroundService
                 page = await FindAsync(scope.ServiceProvider, last, batchSize, cancellationToken);
             }
 
-            foreach (var item in page)
+            var parallel = new ParallelOptions { MaxDegreeOfParallelism = MaxParallelism, CancellationToken = cancellationToken };
+            await Parallel.ForEachAsync(page, parallel, async (item, itemCancellationToken) =>
             {
                 try
                 {
                     await using var scope = scopes.CreateAsyncScope();
-                    if (await HandleAsync(scope.ServiceProvider, item, cancellationToken))
+                    if (await HandleAsync(scope.ServiceProvider, item, itemCancellationToken))
                     {
-                        handled++;
+                        Interlocked.Increment(ref handled);
                     }
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    failed++;
+                    Interlocked.Increment(ref failed);
                     LogItemFailed(exception, item);
                 }
-            }
+            });
 
             // Each page starts after the last item read, so it always moves forward. A short page was the last.
             if (page.Count < batchSize)

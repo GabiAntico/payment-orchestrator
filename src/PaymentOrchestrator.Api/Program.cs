@@ -65,6 +65,9 @@ builder.Services.AddOptions<WebhookOptions>().Bind(builder.Configuration.GetSect
 // Asks the processors about the payments left Unknown (D-027).
 builder.Services.AddUnknownPaymentResolutionJob(builder.Configuration);
 
+// Sends the payment events to the merchants' webhook endpoints, with retries (D-030).
+builder.Services.AddWebhookDeliveryJob(builder.Configuration);
+
 // Readiness checks the dependencies needed to serve requests; liveness checks nothing (D-014).
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<PaymentOrchestratorDbContext>("database", tags: [ReadinessTag]);
