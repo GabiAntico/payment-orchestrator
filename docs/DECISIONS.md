@@ -340,7 +340,7 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Limits and follow-ups:**
   - The simulator's memory is lost on restart: it then answers `NotFound` for earlier authorizations, which a real processor would not. Settlement files (plan PR 12) will need a durable record of what each simulated processor did.
   - A payment whose processor never answers is asked every minute. When there are many, add a backoff per payment (a next-check time).
-  - Both jobs share their paging loop, `BatchJob` (extracted when the webhook delivery became the third job).
+  - Both jobs share their paging loop, `BatchJob`, extracted ahead of the webhook delivery job (the third one).
 
 ## D-028 — Payment events: a transactional outbox
 
