@@ -386,3 +386,34 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Rejected alternatives:**
   - **Several endpoints per merchant, each with its own event filter:** a natural extension. One is enough for the demo, and the table already has its own id.
   - **Validating by resolving the name at save time:** DNS answers change. The real check belongs where the connection is made.
+
+## D-030 — Webhook delivery: an outbox row per event, claimed with a lease, at least once
+
+- **Status:** Accepted · 2026-12-18
+- **Decision:**
+  - **Each new payment event gets a `WebhookDelivery` row, inserted in the same transaction** as the event and the change that made it (`PaymentOrchestratorDbContext`; the outbox of D-028). A change cannot be saved without its delivery, and a delivery never describes a change that was rolled back.
+  - **`WebhookDeliveryJob`** (a `BatchJob`, every 5 seconds) handles the due deliveries, up to 8 at once, so one slow endpoint does not hold up the others. For each one, `WebhookDeliveryService`:
+    1. **claims** it: one attempt more, and due again only in 2 minutes (the lease). The claim is saved **before** sending; a second worker that read the same row loses on its `Version` (D-020) and does not send it;
+    2. **sends** it, signed (Standard Webhooks; see PRODUCT), with a 10-second timeout;
+    3. **records** the result: `Succeeded` on a `2xx`; otherwise due again after the next delay of the schedule. After 8 attempts it is `Failed` (dead).
+    - If the worker stops between 1 and 3, the lease ends and the delivery is due again. If that was the eighth attempt, it is marked `Failed` without sending.
+  - **Retry schedule:** 1 min, 5 min, 30 min, 2 h, 5 h, 8 h, 8 h, each with up to 10% of jitter. The last attempt comes about 24 hours after the first: an endpoint down for a day still gets its events.
+  - **No endpoint when due:** the delivery is `Skipped`, for good.
+  - **The connection is checked again (SSRF):**
+    - every address the name resolves to is checked right before connecting, and only public ones are used. This stops DNS rebinding, where a name that was public when the URL was saved now points inside the network;
+    - redirects are not followed, and no proxy is used;
+    - pooled connections are renewed every 2 minutes, so a changed DNS answer is checked again.
+  - **The URL policy is checked again** at each attempt (D-029), in case the rules changed since the URL was saved.
+  - **The body** is `PaymentEventPayload`, the same type `GET /events` answers with, now in the Application layer: the two cannot drift apart.
+- **Reason:** delivery has to survive the merchant's endpoint being down, the orchestrator restarting, and several instances running at once.
+  - The lease gives at-least-once delivery without holding a database transaction or a lock during the HTTP call.
+  - Exactly-once is not possible over HTTP: the answer can be lost after the receiver processed the event. So the `webhook-id` stays the same on every attempt, and receivers drop repeats by it.
+  - Jitter spreads the retries of many events that failed together, when an endpoint comes back.
+- **Consequences:**
+  - Deliveries are **not ordered**: a retry can arrive after a later event. Each event carries its per-payment `number` (D-028).
+  - A new event waits up to the job's interval (5 s) for its first attempt. Waking the worker on each new event is a follow-up.
+  - Events saved before this change have no delivery and are never sent.
+- **Rejected alternatives:**
+  - **Sending in the request that changed the payment:** a slow or down endpoint would slow down or fail the merchant's own API call, and a crash right after the commit would lose the event.
+  - **A message broker (RabbitMQ, Service Bus):** the outbox would still be needed to publish reliably, and the retry schedule would live in another system. Deliveries per merchant are few enough for the database.
+  - **`SELECT … FOR UPDATE SKIP LOCKED` / `READPAST`:** a cleaner claim, but different on each provider (D-014). The version check works the same on both.

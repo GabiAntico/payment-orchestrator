@@ -34,6 +34,7 @@ docker compose up --build
 10. Create a payment with `tok_processor_timeout`: it is `Unknown`. About a minute later the resolution job asks the processor, which did authorize it, and the payment becomes `Authorized`. With `tok_processor_timeout_not_processed` it becomes `Failed` after 10 minutes.
 11. Call `GET /api/v1/payments/{id}/events` for any of these payments: each status change is an event, numbered in order. The `Unknown` payment of step 10 shows `payment.unknown` and then `payment.authorized`.
 12. Call `PUT /api/v1/webhook-endpoint` with `{ "url": "https://example.com/hooks" }`: the answer has the endpoint's `secret`, shown only this once. A URL like `https://169.254.169.254/` is refused with `webhook.invalid_url` outside Development.
+13. Point the endpoint to a receiver of your own (in Development, `http://host.docker.internal:<port>/` works from Docker Compose) and create a payment: within a few seconds it receives a `POST` with the `webhook-id`, `webhook-timestamp` and `webhook-signature` headers. If the receiver is down, the API logs a warning for each failed attempt and retries on the schedule in PRODUCT.
 
 ## License
 
