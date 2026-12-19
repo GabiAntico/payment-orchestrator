@@ -54,6 +54,8 @@ public abstract class PaymentOrchestratorDbContext(DbContextOptions options) : D
     /// <summary>Whether the database rejected a row because its unique key already exists.</summary>
     protected abstract bool IsUniqueConstraintViolation(Exception? exception);
 
+    internal bool IsUniqueConstraintViolation(DbUpdateException exception) => IsUniqueConstraintViolation(exception.InnerException);
+
     // The transactional outbox (D-028): each status change a payment recorded is inserted in the same
     // transaction as the change itself.
     // Each new event and its webhook delivery are inserted with the change that made it: the outbox (D-028, D-030).

@@ -47,6 +47,27 @@ public class UnknownPaymentResolutionTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task A_timeout_is_resolved_after_a_restart_from_the_processors_records()
+    {
+        var time = new FakeTimeProvider(Start.AddYears(6));
+        Guid paymentId;
+        HttpClient client;
+        await using (var before = WithClock(time))
+        {
+            client = await before.MerchantClientAsync();
+            paymentId = (await client.CreatePaymentAsync("tok_processor_timeout")).Id;
+        }
+
+        // A new host: new simulators, with nothing in memory. Their records are in the database (D-032).
+        await using var after = WithClock(time);
+        client = after.ClientAs(client);
+        time.Advance(PaymentService.ResolveUnknownAfter);
+        await RunJobAsync(after);
+
+        (await client.GetPaymentAsync(paymentId)).Status.ShouldBe(PaymentStatus.Authorized);
+    }
+
+    [Fact]
     public async Task A_timeout_the_processor_never_processed_fails_once_its_not_found_can_be_believed()
     {
         var time = new FakeTimeProvider(Start.AddYears(1));
