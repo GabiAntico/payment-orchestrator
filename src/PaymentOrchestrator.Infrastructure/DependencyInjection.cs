@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using PaymentOrchestrator.Application.Abstractions;
 using PaymentOrchestrator.Application.Merchants;
 using PaymentOrchestrator.Application.Payments;
+using PaymentOrchestrator.Application.Reconciliation;
 using PaymentOrchestrator.Application.Routing;
 using PaymentOrchestrator.Application.Webhooks;
 using PaymentOrchestrator.Infrastructure.Merchants;
@@ -69,6 +70,7 @@ public static class DependencyInjection
         services.AddScoped<IWebhookEndpointRepository, WebhookEndpointRepository>();
         services.AddScoped<IWebhookDeliveryRepository, WebhookDeliveryRepository>();
         services.AddSingleton<IWebhookSender, HttpWebhookSender>();
+        services.AddScoped<ISettlementFiles, SimulatedSettlementFiles>();
         foreach (var profile in SimulatedProcessors.All)
         {
             services.AddSingleton<IPaymentProcessor>(provider => new SimulatedProcessor(

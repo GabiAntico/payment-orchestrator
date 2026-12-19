@@ -171,7 +171,19 @@ A merchant follows its deliveries with `GET /api/v1/webhook-events` (newest firs
 
 ## Reconciliation
 
-Every simulated processor publishes a daily **settlement file** (CSV): processor reference, attempt id, amount, currency, fee and status. A reconciliation job compares each file with the orchestrator's records and reports discrepancies:
+Every simulated processor publishes a daily **settlement file** (CSV, D-033), made from its own records: one line per capture or refund it did that day (UTC). Authorizations and voids move no money, so they are not in it.
+
+```
+reference,authorization_id,type,amount,currency,fee,settled_at
+01a28a00-…-0001,01a28a00-…-00a1,capture,1050,USD,20,2031-03-10T14:30:00.0000000Z
+01a28a00-…-0002,01a28a00-…-00a1,refund,300,USD,0,2031-03-10T15:02:11.0000000Z
+```
+
+- `reference` is the processor's own id for the operation; `authorization_id` is the attempt id the orchestrator sent (the payment's processor reference).
+- Amounts and fees are in minor units, always positive. A capture's fee is the processor's rate; a refund has none.
+- In Development, `GET /simulator/{processor}/settlements/{yyyy-MM-dd}` shows a file. It is what a processor would publish, not part of the orchestrator's API, so it exists only there.
+
+A reconciliation job compares each file with the orchestrator's records and reports discrepancies (plan PR 12c):
 
 | Discrepancy                  | Meaning                                                              |
 | ---------------------------- | -------------------------------------------------------------------- |

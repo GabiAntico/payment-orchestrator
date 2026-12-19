@@ -8,6 +8,7 @@ using PaymentOrchestrator.Api.Jobs;
 using PaymentOrchestrator.Api.Middleware;
 using PaymentOrchestrator.Api.OpenApi;
 using PaymentOrchestrator.Api.RateLimiting;
+using PaymentOrchestrator.Api.Simulator;
 using PaymentOrchestrator.Api.Validation;
 using PaymentOrchestrator.Application;
 using PaymentOrchestrator.Application.Payments;
@@ -121,5 +122,11 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check 
 // Secure by default: every API endpoint needs a merchant unless it is marked [AllowAnonymous],
 // and is rate limited. Health checks and API docs are neither.
 app.MapControllers().RequireAuthorization().RequireRateLimiting(ApiRateLimiting.PolicyName);
+
+// What the simulated processors publish, for demos only: it shows every merchant's operations (D-033).
+if (app.Environment.IsDevelopment())
+{
+    app.MapSimulatorEndpoints();
+}
 
 await app.RunAsync();
