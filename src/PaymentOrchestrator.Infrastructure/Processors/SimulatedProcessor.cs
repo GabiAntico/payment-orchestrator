@@ -26,6 +26,11 @@ internal sealed class SimulatedProcessor(ProcessorProfile profile, IServiceScope
     /// <summary>The answer is lost and the processor never processed the request: a status query does not find it.</summary>
     public const string TimeoutNotProcessed = "tok_processor_timeout_not_processed";
 
+    // Approved, but the capture is settled wrong, so reconciliation has something to find (D-035).
+    public const string SettlementMissing = "tok_settlement_missing";
+    public const string SettlementAmountMismatch = "tok_settlement_amount_mismatch";
+    public const string SettlementFeeMismatch = "tok_settlement_fee_mismatch";
+
     // Fail only at this processor: the others approve, so failover can be seen.
     private readonly string unavailableHere = $"tok_{profile.Name}_unavailable";
     private readonly string timeoutHere = $"tok_{profile.Name}_timeout";
@@ -49,9 +54,14 @@ internal sealed class SimulatedProcessor(ProcessorProfile profile, IServiceScope
 
         if (processed is not null)
         {
-            await RecordAsync(
-                SimulatorOperation.Authorization(
-                    profile.Name, request.AttemptId, request.Amount, processed.Status == AuthorizationStatus.Approved, processed.Reason, timeProvider.GetUtcNow()));
+            await RecordAsync(SimulatorOperation.Authorization(
+                profile.Name,
+                request.AttemptId,
+                request.Amount,
+                processed.Status == AuthorizationStatus.Approved,
+                processed.Reason,
+                timeProvider.GetUtcNow(),
+                FaultFor(request.PaymentMethodToken)));
         }
 
         return answer;
@@ -78,7 +88,7 @@ internal sealed class SimulatedProcessor(ProcessorProfile profile, IServiceScope
 
     // Every authorization this simulator approved can be captured or voided, and every capture refunded. It
     // accepts both a capture and a void of one authorization, which a real processor would not: reconciliation
-    // reports it (D-020, plan PR 12c).
+    // reports it as a status mismatch (D-020, D-035).
     public async Task<bool> CaptureAsync(PaymentOperationRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -138,4 +148,12 @@ internal sealed class SimulatedProcessor(ProcessorProfile profile, IServiceScope
         (new AuthorizationResult(AuthorizationOutcome.Declined, reason), new AuthorizationStatusResult(AuthorizationStatus.Declined, reason));
 
     private static AuthorizationStatusResult Approved() => new(AuthorizationStatus.Approved);
+
+    private static SettlementFault? FaultFor(string token) => token switch
+    {
+        SettlementMissing => SettlementFault.LeftOut,
+        SettlementAmountMismatch => SettlementFault.WrongAmount,
+        SettlementFeeMismatch => SettlementFault.WrongFee,
+        _ => null,
+    };
 }

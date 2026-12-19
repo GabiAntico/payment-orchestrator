@@ -59,9 +59,9 @@ internal static class PaymentApi
         return await response.ReadAsync<PaymentResponse>();
     }
 
-    public static async Task<PaymentResponse> CapturedPaymentAsync(this HttpClient client)
+    public static async Task<PaymentResponse> CapturedPaymentAsync(this HttpClient client, string token = "tok_approved")
     {
-        var payment = await client.CreatePaymentAsync();
+        var payment = await client.CreatePaymentAsync(token);
         (await client.PostAsync($"/api/v1/payments/{payment.Id}/capture", null, CancellationToken)).EnsureSuccessStatusCode();
 
         return await client.GetPaymentAsync(payment.Id);

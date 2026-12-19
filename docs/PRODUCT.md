@@ -45,6 +45,9 @@ Each simulated processor keeps **its own records** of what it did: authorization
 | `tok_processor_timeout_not_processed` | Timeout, and the processor never processed it: the status query resolves it to `Failed` |
 | `tok_alpha_unavailable` (or `bravo`, `charlie`) | Unavailable at that processor only: the next one approves (failover) |
 | `tok_alpha_timeout` (or `bravo`, `charlie`)     | Timeout at that processor only, which did authorize it: `Unknown`, then resolved to `Authorized` |
+| `tok_settlement_missing`          | Approved; once captured, the processor leaves the capture out of its settlement file (see "Reconciliation") |
+| `tok_settlement_amount_mismatch`  | Approved; the processor settles the capture for 1.00 more                |
+| `tok_settlement_fee_mismatch`     | Approved; the processor keeps a fee 1.00 higher than its rate on the capture |
 | Any other token (`tok_approved`)  | Approved                                             |
 
 ## Money
@@ -191,11 +194,13 @@ A reconciliation job (every hour) compares each processor's file of every past d
 | Missing in settlement        | The orchestrator captured a payment the processor did not settle.     |
 | Amount or currency mismatch  | Both sides know the payment, with different amounts.                 |
 | Fee mismatch                 | The processor charged a different fee than its agreed rate.          |
-| Status mismatch (plan PR 12d) | For example, captured by the processor while the orchestrator recorded the payment as voided (D-020). |
+| Status mismatch              | The processor settled a capture of a payment the orchestrator has as voided, expired, authorized or unknown (D-035). |
 
 The two sides record an operation a moment apart, so midnight can fall in between: a capture the processor settled at 23:59:59 and the orchestrator saved at 00:00:01 is no discrepancy. Captures match by authorization; refunds, which share no id, by authorization and amount.
 
-The simulator will inject a few discrepancies on purpose, so the demo has something to find, and merchants will see their own (plan PR 12d).
+A status mismatch is money the processor moved while the orchestrator says it did not. It happens when a capture and a void race and both reach the processor (D-020): the void saves, but the processor captured too. It also happens when a capture's answer is lost and the merchant never retries: the payment stays `Authorized`.
+
+The settlement test tokens (see "Simulated processors") make the simulator settle a capture wrong on purpose, so the demo has something to find. Its own records stay right; only the file is wrong. Merchants will see their own discrepancies through the API (plan PR 12e).
 
 ## Merchants
 

@@ -1,4 +1,5 @@
 using PaymentOrchestrator.Domain.Common;
+using PaymentOrchestrator.Domain.Payments;
 
 namespace PaymentOrchestrator.Domain.Reconciliation;
 
@@ -23,7 +24,8 @@ public sealed class Discrepancy
         Money? processorAmount,
         Money? ourAmount,
         long? processorFee,
-        long? expectedFee)
+        long? expectedFee,
+        PaymentStatus? ourStatus = null)
     {
         Id = Guid.CreateVersion7();
         Kind = kind;
@@ -38,6 +40,7 @@ public sealed class Discrepancy
         OurCurrency = ourAmount?.Currency;
         ProcessorFee = processorFee;
         ExpectedFee = expectedFee;
+        OurStatus = ourStatus;
     }
 
     public Guid Id { get; private set; }
@@ -54,7 +57,7 @@ public sealed class Discrepancy
     /// <summary>The payment with that authorization; null when the orchestrator has none.</summary>
     public Guid? PaymentId { get; private set; }
 
-    /// <summary>Whose payment it is, so each merchant sees only its own (plan PR 12d).</summary>
+    /// <summary>Whose payment it is, so each merchant sees only its own (plan PR 12e).</summary>
     public Guid? MerchantId { get; private set; }
 
     /// <summary>The processor's own id for the operation; null when the processor did not settle it.</summary>
@@ -72,4 +75,7 @@ public sealed class Discrepancy
     public long? ProcessorFee { get; private set; }
 
     public long? ExpectedFee { get; private set; }
+
+    /// <summary>For a status mismatch: the payment's status in the orchestrator's records.</summary>
+    public PaymentStatus? OurStatus { get; private set; }
 }

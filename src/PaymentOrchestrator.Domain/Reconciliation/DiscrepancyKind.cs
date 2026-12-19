@@ -13,6 +13,12 @@ public enum DiscrepancyKind
 
     /// <summary>The processor kept a different fee than its agreed rate.</summary>
     FeeMismatch,
+
+    /// <summary>
+    /// The processor settled a capture of a payment the orchestrator has as not captured: voided, expired,
+    /// still authorized or unknown. For example, a capture and a void that raced (D-020).
+    /// </summary>
+    StatusMismatch,
 }
 
 public enum ReconciledOperation

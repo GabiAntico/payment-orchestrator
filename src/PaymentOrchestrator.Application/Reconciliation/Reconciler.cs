@@ -1,5 +1,6 @@
 using PaymentOrchestrator.Application.Payments;
 using PaymentOrchestrator.Domain.Common;
+using PaymentOrchestrator.Domain.Payments;
 using PaymentOrchestrator.Domain.Reconciliation;
 
 namespace PaymentOrchestrator.Application.Reconciliation;
@@ -109,6 +110,22 @@ public static class Reconciler
         return new(dayLines.Count, matched, found);
     }
 
+    /// <summary>
+    /// What a discrepancy is once the orchestrator's payment for its authorization is known (D-035). A capture
+    /// the orchestrator did not record, of a payment it has as not captured (voided, expired, still authorized,
+    /// unknown), is a status mismatch: the processor moved money the orchestrator says it did not.
+    /// </summary>
+    /// <param name="payment">The payment with the discrepancy's authorization; null when there is none.</param>
+    public static Found WithPayment(Found found, KnownPayment? payment)
+    {
+        ArgumentNullException.ThrowIfNull(found);
+        return found is { Kind: DiscrepancyKind.MissingInOurRecords, Operation: ReconciledOperation.Capture }
+            && payment is not null
+            && payment.Status is not (PaymentStatus.Captured or PaymentStatus.PartiallyRefunded or PaymentStatus.Refunded)
+            ? found with { Kind = DiscrepancyKind.StatusMismatch, OurStatus = payment.Status }
+            : found;
+    }
+
     private static Money Amount(SettlementLine line) => new(line.Amount, line.Currency);
 
     private static RecordedOperation? Take(List<RecordedOperation> records, Func<RecordedOperation, bool> match)
@@ -127,7 +144,9 @@ public static class Reconciler
 
 /// <param name="Line">What the processor settled; null when it settled nothing.</param>
 /// <param name="Ours">What the orchestrator recorded; null when it recorded nothing.</param>
-public sealed record Found(DiscrepancyKind Kind, ReconciledOperation Operation, SettlementLine? Line, RecordedOperation? Ours, long? ExpectedFee = null)
+/// <param name="OurStatus">For a status mismatch: the payment's status in the orchestrator's records.</param>
+public sealed record Found(
+    DiscrepancyKind Kind, ReconciledOperation Operation, SettlementLine? Line, RecordedOperation? Ours, long? ExpectedFee = null, PaymentStatus? OurStatus = null)
 {
     public Guid AuthorizationId => Line?.AuthorizationId ?? Ours!.AuthorizationId;
 }

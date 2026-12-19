@@ -35,10 +35,9 @@ public class ReconciliationTests(ApiFactory factory)
         var agreed = await client.CapturedPaymentAsync();
         (await RefundAsync(client, agreed.Id, 300)).EnsureSuccessStatusCode();
 
-        // The processor captured, but the orchestrator never recorded it.
-        var uncaptured = await client.CreatePaymentAsync();
-        var processor = api.Services.GetServices<IPaymentProcessor>().Single(candidate => candidate.Profile.Name == uncaptured.Processor);
-        await processor.CaptureAsync(new PaymentOperationRequest(await AuthorizationIdAsync(api, uncaptured.Id), new Money(1050, Currency.USD)), CancellationToken);
+        // The processor captured an authorization the orchestrator has no payment for.
+        var processor = api.Services.GetServices<IPaymentProcessor>().Single(candidate => candidate.Profile.Name == agreed.Processor);
+        await processor.CaptureAsync(new PaymentOperationRequest(Guid.CreateVersion7(), new Money(1050, Currency.USD)), CancellationToken);
 
         // The processor lost a capture the orchestrator recorded, and settled another one for less.
         var lost = await client.CapturedPaymentAsync();
@@ -53,16 +52,48 @@ public class ReconciliationTests(ApiFactory factory)
         run.Matched.ShouldBe(2);
         run.Discrepancies.Select(found => (found.Kind, found.Operation, found.PaymentId)).OrderBy(found => found.Kind).ShouldBe(
         [
-            (DiscrepancyKind.MissingInOurRecords, ReconciledOperation.Capture, (Guid?)uncaptured.Id),
+            (DiscrepancyKind.MissingInOurRecords, ReconciledOperation.Capture, (Guid?)null),
             (DiscrepancyKind.MissingInSettlement, ReconciledOperation.Capture, (Guid?)lost.Id),
             (DiscrepancyKind.AmountMismatch, ReconciledOperation.Capture, (Guid?)settledShort.Id),
         ]);
         var mismatch = run.Discrepancies.Single(found => found.Kind == DiscrepancyKind.AmountMismatch);
         (mismatch.ProcessorAmount, mismatch.OurAmount).ShouldBe((1000L, 1050L));
-        run.Discrepancies.ShouldAllBe(found => found.MerchantId != null);
+        run.Discrepancies.Where(found => found.PaymentId != null).ShouldAllBe(found => found.MerchantId != null);
 
         // Each day is reconciled once.
         (await RunJobAsync(api)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task The_demo_s_discrepancies_and_a_capture_that_lost_a_race_with_a_void_are_reported()
+    {
+        var day = new DateTimeOffset(2035, 5, 10, 10, 0, 0, TimeSpan.Zero);
+        var time = new FakeTimeProvider(day);
+        await using var api = WithClock(time);
+        var client = await api.MerchantClientAsync();
+        var missing = await client.CapturedPaymentAsync(SimulatedProcessor.SettlementMissing);
+        var wrongAmount = await client.CapturedPaymentAsync(SimulatedProcessor.SettlementAmountMismatch);
+        var wrongFee = await client.CapturedPaymentAsync(SimulatedProcessor.SettlementFeeMismatch);
+
+        // A capture and a void raced: both reached the processor, and the void saved first (D-020).
+        var voided = await client.CreatePaymentAsync();
+        (await client.PostAsync($"/api/v1/payments/{voided.Id}/void", null, CancellationToken)).EnsureSuccessStatusCode();
+        var processor = api.Services.GetServices<IPaymentProcessor>().Single(candidate => candidate.Profile.Name == voided.Processor);
+        await processor.CaptureAsync(new PaymentOperationRequest(await AuthorizationIdAsync(api, voided.Id), new Money(1050, Currency.USD)), CancellationToken);
+
+        time.SetUtcNow(new DateTimeOffset(day.Date.AddDays(1), TimeSpan.Zero) + ReconciliationService.Margin + TimeSpan.FromMinutes(1));
+        await RunJobAsync(api);
+
+        var run = await RunAsync(api, voided.Processor!, DateOnly.FromDateTime(day.UtcDateTime));
+        run.Matched.ShouldBe(0);
+        run.Discrepancies.Select(found => (found.Kind, found.PaymentId, found.OurStatus)).OrderBy(found => found.Kind).ShouldBe(
+        [
+            (DiscrepancyKind.MissingInSettlement, (Guid?)missing.Id, (PaymentStatus?)null),
+            (DiscrepancyKind.AmountMismatch, wrongAmount.Id, null),
+            (DiscrepancyKind.FeeMismatch, wrongFee.Id, null),
+            (DiscrepancyKind.StatusMismatch, voided.Id, PaymentStatus.Voided),
+        ]);
+        run.Discrepancies.ShouldAllBe(found => found.MerchantId != null);
     }
 
     [Fact]

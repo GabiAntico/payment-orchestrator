@@ -511,3 +511,21 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Rejected alternatives:**
   - **EF Core for the reads:** it would work. Dapper is the better fit for a report, and this shows both used where each fits.
   - **Matching refunds by the merchant's idempotency key:** the processor receives it, but the file does not carry it, as with most processors.
+
+## D-035 — Status mismatches, and discrepancies the simulator injects
+
+- **Status:** Accepted · 2026-12-19
+- **Decision:**
+  - **`StatusMismatch`**, a fifth kind of discrepancy: the processor settled a capture of a payment the orchestrator has but did not record as captured (voided, expired, still authorized, unknown). The discrepancy keeps that status (`OurStatus`).
+    - It is a capture missing in our records whose authorization belongs to a known payment. `Reconciler.WithPayment` decides it, pure, once the service has looked the payments up.
+    - A known payment the orchestrator did capture (on another day) stays missing in our records, and so do refunds: a refund the orchestrator did not record is just missing (D-021).
+    - It is how the capture and void race of D-020 shows: both reach the processor, the void saves, and the processor captured too. A capture whose answer was lost and never retried shows the same way, with the payment still `Authorized`.
+  - **Injected discrepancies:** three test tokens, approved like any other, make the simulator settle the capture wrong:
+    - `tok_settlement_missing` leaves it out of the file;
+    - `tok_settlement_amount_mismatch` settles it for 1.00 (100 minor units) more;
+    - `tok_settlement_fee_mismatch` keeps a fee 1.00 above the rate.
+    - The simulator keeps the mistake on its authorization record (`Fault`) and applies it only when it writes the file. Its own records stay right, so status queries and refunds are unaffected.
+- **Reason:** the demo needs discrepancies to find, on demand and repeatable, like every other simulator outcome (test tokens). A status mismatch is the one that matters most: money moved that the orchestrator says did not.
+- **Rejected alternatives:**
+  - **Injecting at random** (a share of captures): not repeatable, and a demo or a test cannot ask for one.
+  - **Rejecting the second operation in the simulator,** as a real processor would: then the race of D-020 could not be shown. The orchestrator must report it either way, because it cannot know what a real processor does.

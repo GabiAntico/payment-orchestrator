@@ -68,9 +68,10 @@ public sealed class ReconciliationService(
             ? new Dictionary<Guid, KnownPayment>()
             : (await records.PaymentsAsync(due.Processor, unknown, cancellationToken)).ToDictionary(payment => payment.AuthorizationId);
 
-        var discrepancies = result.Discrepancies.Select(found =>
+        var discrepancies = result.Discrepancies.Select(reported =>
         {
-            var payment = payments.GetValueOrDefault(found.AuthorizationId);
+            var payment = payments.GetValueOrDefault(reported.AuthorizationId);
+            var found = Reconciler.WithPayment(reported, payment);
             return new Discrepancy(
                 found.Kind,
                 found.Operation,
@@ -81,7 +82,8 @@ public sealed class ReconciliationService(
                 found.Line is null ? null : new Money(found.Line.Amount, found.Line.Currency),
                 found.Ours?.Amount,
                 found.Kind == DiscrepancyKind.FeeMismatch ? found.Line?.Fee : null,
-                found.ExpectedFee);
+                found.ExpectedFee,
+                found.OurStatus);
         });
 
         runs.Add(ReconciliationRun.Complete(due.Processor, due.Day, result.SettlementLines, result.Matched, discrepancies, timeProvider.GetUtcNow()));

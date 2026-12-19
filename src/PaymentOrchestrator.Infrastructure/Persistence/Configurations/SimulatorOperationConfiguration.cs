@@ -28,5 +28,6 @@ internal sealed class SimulatorOperationConfiguration : IEntityTypeConfiguration
         builder.Property(operation => operation.Kind).HasConversion<string>().HasMaxLength(KindMaxLength).IsUnicode(false);
         builder.Property(operation => operation.Key).HasMaxLength(SimulatorOperation.MaxKeyLength).IsUnicode(false);
         builder.Property(operation => operation.Reason).HasMaxLength(SimulatorOperation.MaxReasonLength).IsUnicode(false);
+        builder.Property(operation => operation.Fault).HasConversion<string>().HasMaxLength(KindMaxLength).IsUnicode(false);
     }
 }

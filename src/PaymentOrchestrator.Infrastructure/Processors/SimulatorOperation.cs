@@ -11,9 +11,25 @@ internal enum SimulatorOperationKind
 }
 
 /// <summary>
+/// A mistake a simulated processor makes in settling a capture, injected with a test token so the demo
+/// has discrepancies to find (D-035). The processor's records stay right; only its settlement file is wrong.
+/// </summary>
+internal enum SettlementFault
+{
+    /// <summary>The capture is left out of the file: missing in settlement.</summary>
+    LeftOut = 1,
+
+    /// <summary>The capture is settled for <see cref="SimulatedSettlementFiles.FaultAmount"/> more: an amount mismatch.</summary>
+    WrongAmount,
+
+    /// <summary>The capture's fee is <see cref="SimulatedSettlementFiles.FaultAmount"/> more than the agreed rate: a fee mismatch.</summary>
+    WrongFee,
+}
+
+/// <summary>
 /// Something a simulated processor did, in its own records (D-032). A real processor keeps these in its own
 /// database; the simulators keep them in tables of their own, written in their own transactions, apart from
-/// the orchestrator's. They answer status queries and, later, produce the settlement files (plan PR 12b).
+/// the orchestrator's. They answer status queries and produce the settlement files (D-033).
 /// </summary>
 internal sealed class SimulatorOperation
 {
@@ -35,7 +51,15 @@ internal sealed class SimulatorOperation
     }
 
     private SimulatorOperation(
-        string processor, SimulatorOperationKind kind, Guid authorizationId, string key, Money amount, bool approved, string? reason, DateTimeOffset now)
+        string processor,
+        SimulatorOperationKind kind,
+        Guid authorizationId,
+        string key,
+        Money amount,
+        bool approved,
+        string? reason,
+        SettlementFault? fault,
+        DateTimeOffset now)
     {
         Id = Guid.CreateVersion7(now);
         Processor = processor;
@@ -46,6 +70,7 @@ internal sealed class SimulatorOperation
         Currency = amount.Currency;
         Approved = approved;
         Reason = reason;
+        Fault = fault;
         OccurredAt = now;
     }
 
@@ -70,12 +95,16 @@ internal sealed class SimulatorOperation
     /// <summary>Why an authorization was declined.</summary>
     public string? Reason { get; private set; }
 
+    /// <summary>For an authorization: the mistake the processor will make in settling its capture, if any.</summary>
+    public SettlementFault? Fault { get; private set; }
+
     public DateTimeOffset OccurredAt { get; private set; }
 
-    public static SimulatorOperation Authorization(string processor, Guid attemptId, Money amount, bool approved, string? reason, DateTimeOffset now) =>
-        new(processor, SimulatorOperationKind.Authorization, attemptId, string.Empty, amount, approved, reason, now);
+    public static SimulatorOperation Authorization(
+        string processor, Guid attemptId, Money amount, bool approved, string? reason, DateTimeOffset now, SettlementFault? fault = null) =>
+        new(processor, SimulatorOperationKind.Authorization, attemptId, string.Empty, amount, approved, reason, fault, now);
 
     public static SimulatorOperation Of(
         string processor, SimulatorOperationKind kind, Guid authorizationId, Money amount, DateTimeOffset now, string key = "") =>
-        new(processor, kind, authorizationId, key, amount, approved: true, reason: null, now);
+        new(processor, kind, authorizationId, key, amount, approved: true, reason: null, fault: null, now);
 }
