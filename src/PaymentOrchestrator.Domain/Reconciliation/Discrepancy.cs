@@ -57,7 +57,7 @@ public sealed class Discrepancy
     /// <summary>The payment with that authorization; null when the orchestrator has none.</summary>
     public Guid? PaymentId { get; private set; }
 
-    /// <summary>Whose payment it is, so each merchant sees only its own (plan PR 12e).</summary>
+    /// <summary>Whose payment it is, so each merchant sees only its own (D-036).</summary>
     public Guid? MerchantId { get; private set; }
 
     /// <summary>The processor's own id for the operation; null when the processor did not settle it.</summary>

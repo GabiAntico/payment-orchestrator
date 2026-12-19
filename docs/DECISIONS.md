@@ -529,3 +529,21 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Rejected alternatives:**
   - **Injecting at random** (a share of captures): not repeatable, and a demo or a test cannot ask for one.
   - **Rejecting the second operation in the simulator,** as a real processor would: then the race of D-020 could not be shown. The orchestrator must report it either way, because it cannot know what a real processor does.
+
+## D-036 — Reconciliation results API
+
+- **Status:** Accepted · 2026-12-19
+- **Decision:**
+  - **`GET /api/v1/reconciliation/discrepancies`**: the merchant's discrepancies, newest settlement day first.
+    - Filters: `kind`, `processor`, settlement days `from` and `to` (inclusive). `from` after `to` is a `400`.
+    - Keyset paging, as with webhook events (D-031): `after` (the previous page's `nextAfter`) and `limit` (1 to 100). Order is day, then discrepancy id, both descending.
+    - `GET .../discrepancies/{id}` reads one; another merchant's is a `404`, never a `403`, so ids reveal nothing.
+  - **Scoped by the discrepancy's merchant**, kept when the run saved it (D-034). A discrepancy about an authorization no payment has belongs to no merchant: no merchant sees it, and it stays for the operator.
+  - Each item carries its run's processor and day, both sides' amounts, the fees (fee mismatch) and the payment's status (status mismatch, D-035).
+  - **Read with EF Core**, not Dapper: a page of one merchant's rows, filtered and joined to its run. Building the filters and the keyset condition as LINQ keeps them typed and portable.
+  - Runs themselves are not exposed: a run covers every merchant's operations of a processor's day, so its counts would show other merchants' volume.
+- **Reason:** reconciliation is useful to a merchant only if it can see what was found about its own money, and act on it (for example, refund a capture that should not have happened).
+- **Rejected alternatives:**
+  - **Dapper for this query, as for the comparison:** it would need SQL built from the optional filters, with no gain for a page of rows.
+  - **Offset paging (`page=3`):** a page moves when new discrepancies arrive, and deep pages scan every row before them.
+- **Follow-ups:** a way for the merchant to mark a discrepancy as resolved; an operator view of the discrepancies with no merchant.

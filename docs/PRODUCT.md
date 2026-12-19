@@ -200,7 +200,14 @@ The two sides record an operation a moment apart, so midnight can fall in betwee
 
 A status mismatch is money the processor moved while the orchestrator says it did not. It happens when a capture and a void race and both reach the processor (D-020): the void saves, but the processor captured too. It also happens when a capture's answer is lost and the merchant never retries: the payment stays `Authorized`.
 
-The settlement test tokens (see "Simulated processors") make the simulator settle a capture wrong on purpose, so the demo has something to find. Its own records stay right; only the file is wrong. Merchants will see their own discrepancies through the API (plan PR 12e).
+The settlement test tokens (see "Simulated processors") make the simulator settle a capture wrong on purpose, so the demo has something to find. Its own records stay right; only the file is wrong.
+
+A merchant sees the discrepancies about its own payments (D-036):
+
+- `GET /api/v1/reconciliation/discrepancies`, newest settlement day first. Filter with `kind` (for example `?kind=StatusMismatch`), `processor`, and settlement days `from` and `to` (inclusive, `yyyy-MM-dd`); page with `after` and `limit` (1 to 100, 20 by default).
+- `GET /api/v1/reconciliation/discrepancies/{id}` reads one. Another merchant's gets `404`.
+- Each one shows the processor and day of the file, both sides' amounts, the fees for a fee mismatch, and the payment's status for a status mismatch.
+- A discrepancy about an authorization the orchestrator has no payment for belongs to no merchant. It stays in the database for the operator.
 
 ## Merchants
 
