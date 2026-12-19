@@ -34,6 +34,8 @@ Real processors are out of scope, so the orchestrator talks to simulated ones be
 
 Outcomes are deterministic for a given test token, so tests and demos are repeatable. Failure rates can be configured to show failover live.
 
+Each simulated processor keeps **its own records** of what it did: authorizations, captures, voids and refunds (D-032). They are written in their own transactions, apart from the orchestrator's, as a real processor's database would be. They answer status queries, after a restart too, and produce the settlement files used by reconciliation.
+
 | Test token                        | Processor outcome                                    |
 | --------------------------------- | ---------------------------------------------------- |
 | `tok_declined_insufficient_funds` | Declined, reason `insufficient_funds`                |
