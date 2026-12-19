@@ -23,6 +23,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<WebhookEndpointService>();
         services.AddScoped<WebhookDeliveryService>();
         services.AddScoped<ReconciliationService>();
+        services.AddScoped<DiscrepancyService>();
 
         return services;
     }
