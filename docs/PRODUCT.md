@@ -81,6 +81,7 @@ stateDiagram-v2
 - **Capture is total** (partial capture is out of scope). **Refunds can be partial**, and the sum of refunds can never exceed the captured amount.
 - An authorization that is not captured within **7 days** expires. A background job marks it `Expired` at startup and every 15 minutes (D-022); a capture after the 7 days fails even before the job runs.
 - Merchants capture (`POST /api/v1/payments/{id}/capture`) or void (`POST /api/v1/payments/{id}/void`) an Authorized payment. The change is saved only when the processor confirms it; otherwise nothing changes and the answer is `503` (`processor_unavailable`), safe to retry.
+- Merchants list their payments with `GET /api/v1/payments`, newest first: by status, processor and days of creation (UTC), a page at a time. Each item has the payment's amounts, status and processor; `GET /api/v1/payments/{id}` adds its attempts (D-038).
 - Merchants refund a captured payment with `POST /api/v1/payments/{id}/refunds` (amount and currency, and an `Idempotency-Key`, which works as for payments). A refund is saved only when the processor confirms it (D-021).
 - A broken rule answers `409 Conflict` when it is about the payment's current state (for example, capturing a payment that is not Authorized) and `422 Unprocessable Entity` otherwise, with the rule's `code`. Two requests changing the same payment at once cannot both win: the second gets `409` (`concurrency_conflict`) (D-020).
 

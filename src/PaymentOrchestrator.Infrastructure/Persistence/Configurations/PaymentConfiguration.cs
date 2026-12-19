@@ -18,9 +18,12 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.HasKey(payment => payment.Id);
         builder.Property(payment => payment.Id).ValueGeneratedNever();
 
-        // Merchants are never deleted, so nothing cascades. Every query filters by merchant: the
-        // foreign key's index serves them.
+        // Merchants are never deleted, so nothing cascades.
         builder.HasOne<Merchant>().WithMany().HasForeignKey(payment => payment.MerchantId).OnDelete(DeleteBehavior.Restrict);
+
+        // Every query filters by merchant, and the payments list pages newest first (D-038): this index serves
+        // both, so the foreign key needs no index of its own.
+        builder.HasIndex(payment => new { payment.MerchantId, payment.CreatedAt, payment.Id });
 
         // Money is a complex type: its amount and currency are columns of the payment's own row.
         builder.ComplexProperty(payment => payment.Amount, money => MapMoney(money, "Amount", "Currency"));

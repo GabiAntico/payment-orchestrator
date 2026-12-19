@@ -574,3 +574,19 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Full ASP.NET Core Identity** (its tables, cookies and UI): much more than an email, a password and a token. Its hasher is the part worth reusing.
   - **Asymmetric signing (RS256):** useful when other services check the tokens without the private key. Here the API is the only one, so HMAC is simpler.
 - **Follow-ups:** inviting more users to a merchant; password reset by email; locking an account after repeated failures; refresh tokens or a sliding session.
+
+## D-038 — Payments list API
+
+- **Status:** Accepted · 2026-12-19
+- **Decision:**
+  - **`GET /api/v1/payments`**: the merchant's payments, newest first, for the panel (D-037) and for any merchant's system.
+    - Filters: `status`, `processor`, and days of creation `from` and `to` (UTC, inclusive). `from` after `to` is a `400`.
+    - Keyset paging, as with webhook events and discrepancies (D-031, D-036): `after` (the previous page's `nextAfter`) and `limit` (1 to 100). Order is creation time, then payment id, both descending. An `after` that is not one of the merchant's payments gives an empty page, so another merchant's ids reveal nothing.
+  - **Each item is a summary**: the payment's own row (amounts, status and its reason, processor, times), read as a projection, without loading attempts or refunds. `GET /api/v1/payments/{id}` keeps the whole payment.
+  - **Index `(MerchantId, CreatedAt, Id)`**: it matches the list's filter and order, so a page reads only its own rows, however deep. It starts with the merchant, so it also serves the foreign key, and the merchant-only index is dropped.
+  - Ordered by creation time, not by id alone: the ids are UUID v7, ordered by time in .NET, but SQL Server sorts `uniqueidentifier` by other bytes first. The id only breaks ties.
+- **Reason:** a panel shows the merchant's payments before any one of them; without a list, it would need the ids from somewhere else.
+- **Rejected alternatives:**
+  - **The whole payment in each item:** every page would load the attempts of every payment, for columns a list does not show.
+  - **Offset paging:** a page moves when new payments arrive, and deep pages scan every row before them (D-036).
+- **Follow-ups:** a search by amount or by the merchant's own order id.

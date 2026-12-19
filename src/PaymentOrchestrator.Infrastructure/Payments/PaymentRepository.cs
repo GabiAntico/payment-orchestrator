@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using PaymentOrchestrator.Application.Payments;
+using PaymentOrchestrator.Domain.Common;
 using PaymentOrchestrator.Domain.Payments;
 using PaymentOrchestrator.Infrastructure.Persistence;
 
@@ -51,6 +52,70 @@ internal sealed class PaymentRepository(PaymentOrchestratorDbContext context) : 
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<PaymentSummary>> ListAsync(
+        Guid merchantId, PaymentFilter filter, Guid? after, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        var merchantPayments = context.Set<Payment>().AsNoTracking().Where(payment => payment.MerchantId == merchantId);
+        var page = merchantPayments;
+        if (filter.Status is { } status)
+        {
+            page = page.Where(payment => payment.Status == status);
+        }
+
+        if (filter.Processor is { } processor)
+        {
+            page = page.Where(payment => payment.Processor == processor);
+        }
+
+        // Whole UTC days: from the start of the first one to the start of the day after the last one.
+        if (filter.From is { } from)
+        {
+            var start = StartOf(from);
+            page = page.Where(payment => payment.CreatedAt >= start);
+        }
+
+        if (filter.To is { } to)
+        {
+            var end = StartOf(to.AddDays(1));
+            page = page.Where(payment => payment.CreatedAt < end);
+        }
+
+        // Keyset paging in the list's own order (creation time, then id, both descending), served by the
+        // (MerchantId, CreatedAt, Id) index: a page reads only its own rows, however deep it is (D-038).
+        if (after is not null)
+        {
+            var cursor = await merchantPayments
+                .Where(payment => payment.Id == after)
+                .Select(payment => new { payment.CreatedAt, payment.Id })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (cursor is null)
+            {
+                return [];
+            }
+
+            page = page.Where(payment =>
+                payment.CreatedAt < cursor.CreatedAt
+                || (payment.CreatedAt == cursor.CreatedAt && payment.Id.CompareTo(cursor.Id) < 0));
+        }
+
+        // Only the payment's own columns: no attempts or refunds are loaded for a list.
+        return await page
+            .OrderByDescending(payment => payment.CreatedAt)
+            .ThenByDescending(payment => payment.Id)
+            .Take(limit)
+            .Select(payment => new PaymentSummary(
+                payment.Id,
+                new Money(payment.Amount.Amount, payment.Amount.Currency),
+                payment.Status,
+                payment.StatusReason,
+                payment.Processor,
+                new Money(payment.RefundedAmount.Amount, payment.RefundedAmount.Currency),
+                payment.CreatedAt,
+                payment.UpdatedAt))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<UnknownPayment>> FindUnknownChangedBeforeAsync(
         DateTimeOffset changedBefore, UnknownPayment? after, int limit, CancellationToken cancellationToken)
     {
@@ -70,6 +135,8 @@ internal sealed class PaymentRepository(PaymentOrchestratorDbContext context) : 
             .Select(payment => new UnknownPayment(payment.MerchantId, payment.Id, payment.UpdatedAt))
             .ToListAsync(cancellationToken);
     }
+
+    private static DateTimeOffset StartOf(DateOnly day) => new(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
     // Filtered by merchant as well as by id: another merchant's payment is "not found". Refunds and
     // attempts are part of the payment: the refundable amount and failover depend on them.

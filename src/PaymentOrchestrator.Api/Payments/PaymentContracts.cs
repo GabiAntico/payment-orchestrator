@@ -1,4 +1,5 @@
 using FluentValidation;
+using PaymentOrchestrator.Application.Payments;
 using PaymentOrchestrator.Domain.Common;
 using PaymentOrchestrator.Domain.Payments;
 
@@ -115,3 +116,37 @@ public sealed record PaymentAttemptResponse(
             attempt.CompletedAt,
             attempt.Duration is { } duration ? (long)duration.TotalMilliseconds : null);
 }
+
+/// <summary>A payment in a list: its own fields, without attempts. <c>GET /api/v1/payments/{id}</c> has them all.</summary>
+/// <param name="Amount">In minor units: 1050 is 10.50.</param>
+/// <param name="RefundedAmount">Everything refunded so far, in minor units.</param>
+public sealed record PaymentSummaryResponse(
+    Guid Id,
+    long Amount,
+    Currency Currency,
+    PaymentStatus Status,
+    string? StatusReason,
+    string? Processor,
+    long RefundedAmount,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt)
+{
+    public static PaymentSummaryResponse From(PaymentSummary payment)
+    {
+        ArgumentNullException.ThrowIfNull(payment);
+        return new(
+            payment.Id,
+            payment.Amount.Amount,
+            payment.Amount.Currency,
+            payment.Status,
+            payment.StatusReason,
+            payment.Processor,
+            payment.RefundedAmount.Amount,
+            payment.CreatedAt,
+            payment.UpdatedAt);
+    }
+}
+
+/// <param name="Items">Newest first.</param>
+/// <param name="NextAfter">Pass it as <c>after</c> for the next page; null on the last page.</param>
+public sealed record PaymentPage(IReadOnlyList<PaymentSummaryResponse> Items, Guid? NextAfter);

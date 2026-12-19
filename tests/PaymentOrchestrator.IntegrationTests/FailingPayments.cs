@@ -30,6 +30,10 @@ internal sealed class FailingPayments
         public Task<IReadOnlyList<PaymentEvent>?> FindEventsAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
             inner.FindEventsAsync(merchantId, paymentId, cancellationToken);
 
+        public Task<IReadOnlyList<PaymentSummary>> ListAsync(
+            Guid merchantId, PaymentFilter filter, Guid? after, int limit, CancellationToken cancellationToken) =>
+            inner.ListAsync(merchantId, filter, after, limit, cancellationToken);
+
         public Task<Payment?> FindForUpdateAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
             failing.Contains(paymentId)
                 ? throw new TimeoutException("The database did not answer in time.")
