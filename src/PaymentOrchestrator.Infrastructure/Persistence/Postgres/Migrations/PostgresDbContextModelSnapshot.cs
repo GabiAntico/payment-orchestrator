@@ -17,7 +17,7 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219151333_AddDemoDiscrepancies";
+    public override string LastMigrationId => "20261219155645_AddPanelUsers";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -60,6 +60,38 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Merchants");
+            });
+
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Merchants.PanelUser", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Email")
+                    .IsRequired()
+                    .HasMaxLength(254)
+                    .HasColumnType("character varying(254)");
+
+                b.Property<Guid>("MerchantId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("PasswordHash")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(256)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Email")
+                    .IsUnique();
+
+                b.HasIndex("MerchantId");
+
+                b.ToTable("PanelUsers");
             });
 
         modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.IdempotencyRecord", b =>
@@ -616,6 +648,15 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("SimulatorOperations");
+            });
+
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Merchants.PanelUser", b =>
+            {
+                b.HasOne("PaymentOrchestrator.Domain.Merchants.Merchant", null)
+                    .WithMany()
+                    .HasForeignKey("MerchantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.IdempotencyRecord", b =>

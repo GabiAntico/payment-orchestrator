@@ -53,7 +53,8 @@ public sealed class DomainExceptionHandler(IProblemDetailsService problemDetails
         DomainErrorCodes.InvalidPaymentTransition
             or DomainErrorCodes.AuthorizationExpired
             or DomainErrorCodes.AuthorizationNotYetExpired
-            or DomainErrorCodes.WebhookDeliveryPending => StatusCodes.Status409Conflict,
+            or DomainErrorCodes.WebhookDeliveryPending
+            or DomainErrorCodes.EmailTaken => StatusCodes.Status409Conflict,
         _ => StatusCodes.Status422UnprocessableEntity,
     };
 }

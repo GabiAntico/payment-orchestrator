@@ -1,6 +1,5 @@
 using System.Text.Json.Serialization;
 using FluentValidation;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using PaymentOrchestrator.Api.Authentication;
 using PaymentOrchestrator.Api.Errors;
@@ -45,9 +44,8 @@ builder.Services.AddOpenApi(options =>
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
-// Merchants authenticate with an API key (D-016).
-builder.Services.AddAuthentication(ApiKeyAuthentication.SchemeName)
-    .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthentication.SchemeName, configureOptions: null);
+// Merchants authenticate with an API key (D-016), or as a panel user with its token (D-037).
+builder.Services.AddMerchantAuthentication(builder.Configuration);
 builder.Services.AddAuthorization();
 builder.Services.AddApiRateLimiting(builder.Configuration);
 

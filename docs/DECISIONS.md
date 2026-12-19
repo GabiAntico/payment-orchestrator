@@ -547,3 +547,30 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Dapper for this query, as for the comparison:** it would need SQL built from the optional filters, with no gain for a page of rows.
   - **Offset paging (`page=3`):** a page moves when new discrepancies arrive, and deep pages scan every row before them.
 - **Follow-ups:** a way for the merchant to mark a discrepancy as resolved; an operator view of the discrepancies with no merchant.
+
+## D-037 — Panel accounts: email and password, JWT access tokens
+
+- **Status:** Accepted · 2026-12-19
+- **Decision:**
+  - **People and systems sign in differently:**
+    - systems keep the merchant's API key (D-016);
+    - people sign in to the panel as **panel users**, with an email and a password.
+    - A panel user belongs to one merchant. One account per email (unique index), stored trimmed and in lowercase.
+  - **`POST /api/v1/auth/sign-up`** registers a merchant with its first panel user, in one transaction, and returns the API key once. `POST /api/v1/merchants` stays for API-only merchants.
+  - **Passwords:**
+    - ASP.NET Core Identity's `PasswordHasher` on its own (package `Microsoft.Extensions.Identity.Core`), without the rest of Identity: PBKDF2 with HMAC-SHA512, a random 128-bit salt, 100,000 iterations.
+    - The format is versioned, and a hash made with older settings is replaced at the next sign-in.
+    - 12 to 128 characters. The upper limit keeps a slow hash from becoming a way to slow the API down.
+  - **`POST /api/v1/auth/token`** returns an access token: a JWT signed with HMAC-SHA256, valid for 1 hour, with the user (`sub`), its merchant (`merchant_id`) and its email.
+    - No refresh tokens: the panel signs in again.
+    - A wrong password and an unknown email get the same `401` (`auth.invalid_credentials`). An unknown email is still checked against a hash, so it takes as long and the timing reveals nothing either.
+    - Anonymous calls, so the IP rate limit (D-017) also slows down password guessing.
+  - **Either credential on every endpoint:** a policy scheme sends `Authorization: Bearer` to JWT validation and anything else to the API key scheme. Both give the same `merchant_id` claim, so controllers, merchant scoping and rate limits do not change.
+  - **The signing key** comes from configuration (`PanelTokens:SigningKey`, base64 of at least 32 bytes), as a secret in the environment, and the API refuses to start without it outside Development. In Development a missing key is made at startup, so no key is ever committed. Token lifetimes are checked on the application's clock, with no leeway: the same process issues and checks them.
+  - The JWT packages bring `Microsoft.Bcl.Cryptography` 10.0.2, which has a known vulnerability (CVE-2026-128145): it is pinned to 11.0.1 with central transitive pinning.
+- **Reason:** a shared API key in a person's browser is a secret that is hard to rotate and impossible to attribute. User accounts, as payment dashboards have them, let several people use a merchant's panel and keep the API key for systems.
+- **Rejected alternatives:**
+  - **Signing in to the panel with the API key:** simpler, but it hands the systems' secret to people, and a merchant could have only one "user".
+  - **Full ASP.NET Core Identity** (its tables, cookies and UI): much more than an email, a password and a token. Its hasher is the part worth reusing.
+  - **Asymmetric signing (RS256):** useful when other services check the tokens without the private key. Here the API is the only one, so HMAC is simpler.
+- **Follow-ups:** inviting more users to a merchant; password reset by email; locking an account after repeated failures; refresh tokens or a sliding session.

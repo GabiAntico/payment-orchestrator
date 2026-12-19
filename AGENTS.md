@@ -69,6 +69,7 @@ The API reads its database settings at startup and fails fast if they are missin
 - `Database:Provider`: `SqlServer` (default, in `appsettings.json`) or `Postgres`.
 - `Database:MigrateOnStartup`: `true` applies pending migrations at startup (off by default; on in Docker Compose and tests).
 - `RateLimiting:Merchant` and `RateLimiting:Anonymous`: `PermitLimit` calls per `WindowSeconds` (D-017).
+- `PanelTokens:SigningKey`: the key that signs the panel's tokens, the base64 of at least 32 random bytes (D-037). A secret: deployed, in the `PanelTokens__SigningKey` environment variable. Required outside Development; in Development, when it is missing, a key is made at startup and tokens end with the process.
 - `ConnectionStrings:PaymentOrchestrator`: never in `appsettings*.json`. Locally, in User Secrets: `dotnet user-secrets set ConnectionStrings:PaymentOrchestrator "<connection string>" --project src/PaymentOrchestrator.Api`; deployed, in the `ConnectionStrings__PaymentOrchestrator` environment variable.
 
 **Before opening a PR**, all of these must pass: `dotnet format --verify-no-changes && dotnet build -c Release && dotnet test -c Release`, or `scripts/check-in-docker.sh` where the host cannot run test binaries (D-013).
