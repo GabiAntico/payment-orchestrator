@@ -1,6 +1,7 @@
 using PaymentOrchestrator.Application.Payments;
 using PaymentOrchestrator.Application.Reconciliation;
 using PaymentOrchestrator.Domain.Common;
+using PaymentOrchestrator.Domain.Payments;
 using PaymentOrchestrator.Domain.Reconciliation;
 using Shouldly;
 
@@ -150,6 +151,47 @@ public class ReconcilerTests
         Compare([], previous: [line], refunds: [Ours(authorization, 300)]).Discrepancies.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(PaymentStatus.Voided)]
+    [InlineData(PaymentStatus.Expired)]
+    [InlineData(PaymentStatus.Authorized)]
+    [InlineData(PaymentStatus.Unknown)]
+    public void A_settled_capture_of_a_payment_we_have_as_not_captured_is_a_status_mismatch(PaymentStatus status)
+    {
+        var line = Capture(Guid.CreateVersion7());
+        var found = Compare([line]).Discrepancies.ShouldHaveSingleItem();
+
+        var explained = Reconciler.WithPayment(found, Payment(line.AuthorizationId, status));
+
+        explained.ShouldBe(new Found(DiscrepancyKind.StatusMismatch, ReconciledOperation.Capture, line, null, OurStatus: status));
+    }
+
+    [Theory]
+    [InlineData(PaymentStatus.Captured)]
+    [InlineData(PaymentStatus.PartiallyRefunded)]
+    [InlineData(PaymentStatus.Refunded)]
+    public void A_settled_capture_of_a_captured_payment_recorded_on_another_day_stays_missing_in_our_records(PaymentStatus status)
+    {
+        var line = Capture(Guid.CreateVersion7());
+        var found = Compare([line]).Discrepancies.ShouldHaveSingleItem();
+
+        Reconciler.WithPayment(found, Payment(line.AuthorizationId, status)).ShouldBe(found);
+    }
+
+    [Fact]
+    public void Only_a_capture_missing_in_our_records_can_be_a_status_mismatch()
+    {
+        var authorization = Guid.CreateVersion7();
+        var unknownPayment = Compare([Capture(authorization)]).Discrepancies.ShouldHaveSingleItem();
+        var refund = Compare([Refund(authorization, 300)]).Discrepancies.ShouldHaveSingleItem();
+        var notSettled = Compare([], captures: [Ours(authorization)]).Discrepancies.ShouldHaveSingleItem();
+        var voided = Payment(authorization, PaymentStatus.Voided);
+
+        Reconciler.WithPayment(unknownPayment, null).ShouldBe(unknownPayment);
+        Reconciler.WithPayment(refund, voided).ShouldBe(refund);
+        Reconciler.WithPayment(notSettled, voided).ShouldBe(notSettled);
+    }
+
     private static ReconciliationResult Compare(
         IReadOnlyList<SettlementLine> day,
         IReadOnlyList<SettlementLine>? previous = null,
@@ -165,4 +207,7 @@ public class ReconcilerTests
 
     private static RecordedOperation Ours(Guid authorization, long amount = 1050, bool onDay = true) =>
         new(Guid.CreateVersion7(), Guid.CreateVersion7(), authorization, new Money(amount, Currency.USD), onDay);
+
+    private static KnownPayment Payment(Guid authorization, PaymentStatus status) =>
+        new(Guid.CreateVersion7(), Guid.CreateVersion7(), authorization, status);
 }

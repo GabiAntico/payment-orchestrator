@@ -56,6 +56,32 @@ public class SettlementFileTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task A_settlement_test_token_makes_the_processor_settle_its_capture_wrong()
+    {
+        await using var api = WithClock(new FakeTimeProvider(new DateTimeOffset(2031, 4, 10, 10, 0, 0, TimeSpan.Zero)));
+        var client = await api.MerchantClientAsync();
+        var missing = await client.CapturedPaymentAsync(SimulatedProcessor.SettlementMissing);
+        var wrongAmount = await client.CapturedPaymentAsync(SimulatedProcessor.SettlementAmountMismatch);
+        var wrongFee = await client.CapturedPaymentAsync(SimulatedProcessor.SettlementFeeMismatch);
+        (await RefundAsync(client, missing.Id, 300)).EnsureSuccessStatusCode();
+        new[] { missing, wrongAmount, wrongFee }.Select(payment => payment.Processor).Distinct().ShouldHaveSingleItem();
+
+        var file = await api.CreateClient().GetStringAsync($"/simulator/{missing.Processor}/settlements/2031-04-10", CancellationToken);
+
+        var profile = SimulatedProcessors.All.Single(candidate => candidate.Name == missing.Processor);
+        long Fee(long amount) => profile.Fee(new Money(amount, Currency.USD)).Amount;
+        SettlementFile.Parse(file).Select(line => (line.AuthorizationId, line.Type, line.Amount, line.Fee)).ShouldBe(
+            [
+                (await AuthorizationIdAsync(api, wrongAmount.Id), SettlementLineType.Capture, 1150L, Fee(1150)),
+                (await AuthorizationIdAsync(api, wrongFee.Id), SettlementLineType.Capture, 1050L, Fee(1050) + 100),
+
+                // The capture left out of the file; its refund is settled right.
+                (await AuthorizationIdAsync(api, missing.Id), SettlementLineType.Refund, 300L, 0L),
+            ],
+            ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task An_unknown_processor_or_day_is_refused()
     {
         using var client = factory.CreateClient();

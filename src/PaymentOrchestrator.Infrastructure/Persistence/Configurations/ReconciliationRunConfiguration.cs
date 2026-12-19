@@ -34,10 +34,14 @@ internal sealed class DiscrepancyConfiguration : IEntityTypeConfiguration<Discre
         builder.HasKey(discrepancy => discrepancy.Id);
         builder.Property(discrepancy => discrepancy.Id).ValueGeneratedNever();
 
-        // A merchant's discrepancies, for the results API (plan PR 12d).
+        // A merchant's discrepancies, for the results API (plan PR 12e).
         builder.HasIndex(discrepancy => discrepancy.MerchantId);
 
         builder.Property(discrepancy => discrepancy.Kind).HasConversion<string>().HasMaxLength(KindMaxLength).IsUnicode(false);
         builder.Property(discrepancy => discrepancy.Operation).HasConversion<string>().HasMaxLength(KindMaxLength).IsUnicode(false);
+        builder.Property(discrepancy => discrepancy.OurStatus)
+            .HasConversion<string>()
+            .HasMaxLength(PaymentConfiguration.StatusMaxLength)
+            .IsUnicode(false);
     }
 }

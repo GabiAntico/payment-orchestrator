@@ -17,7 +17,7 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219134223_AddReconciliationRuns";
+    public override string LastMigrationId => "20261219151333_AddDemoDiscrepancies";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -366,6 +366,11 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                 b.Property<int?>("OurCurrency")
                     .HasColumnType("integer");
 
+                b.Property<string>("OurStatus")
+                    .HasMaxLength(20)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(20)");
+
                 b.Property<Guid?>("PaymentId")
                     .HasColumnType("uuid");
 
@@ -571,6 +576,11 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("Currency")
                     .HasColumnType("integer");
+
+                b.Property<string>("Fault")
+                    .HasMaxLength(20)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(20)");
 
                 b.Property<string>("Key")
                     .IsRequired()
