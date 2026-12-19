@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using PaymentOrchestrator.Api.Accounts;
 using PaymentOrchestrator.Api.Authentication;
 using PaymentOrchestrator.Api.Merchants;
 using Shouldly;
@@ -44,6 +45,22 @@ public class RateLimitingTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Sign_in_attempts_count_per_ip_even_with_a_valid_api_key()
+    {
+        await using var api = WithLimits(anonymous: 3, merchant: 10000);
+        var client = api.CreateClient();
+        var email = $"user-{Guid.NewGuid():N}@example.com";
+        var signUp = await client.PostAsJsonAsync(
+            "/api/v1/auth/sign-up", new SignUpRequest("Rate Limited Store", email, "correct horse battery"), CancellationToken);
+        var apiKey = (await signUp.Content.ReadFromJsonAsync<SignedUpResponse>(CancellationToken))!.ApiKey;
+
+        // The key is valid, but a password guess still spends the IP's anonymous budget.
+        (await GuessPasswordAsync(client, email, apiKey)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await GuessPasswordAsync(client, email, apiKey)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await GuessPasswordAsync(client, email, apiKey)).StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
     public async Task Health_checks_are_never_limited()
     {
         await using var api = WithLimits(anonymous: 1, merchant: 1);
@@ -68,6 +85,16 @@ public class RateLimitingTests(ApiFactory factory)
         var response = await RegisterAsync(client);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<RegisteredMerchantResponse>(CancellationToken))!.ApiKey;
+    }
+
+    private static Task<HttpResponseMessage> GuessPasswordAsync(HttpClient client, string email, string apiKey)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/token")
+        {
+            Content = JsonContent.Create(new TokenRequest(email, "a wrong guess!!")),
+        };
+        request.Headers.Add(ApiKeyAuthentication.HeaderName, apiKey);
+        return client.SendAsync(request, CancellationToken);
     }
 
     private static Task<HttpResponseMessage> GetCurrentMerchantAsync(HttpClient client, string apiKey)

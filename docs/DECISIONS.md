@@ -564,7 +564,7 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **`POST /api/v1/auth/token`** returns an access token: a JWT signed with HMAC-SHA256, valid for 1 hour, with the user (`sub`), its merchant (`merchant_id`) and its email.
     - No refresh tokens: the panel signs in again.
     - A wrong password and an unknown email get the same `401` (`auth.invalid_credentials`). An unknown email is still checked against a hash, so it takes as long and the timing reveals nothing either.
-    - Anonymous calls, so the IP rate limit (D-017) also slows down password guessing.
+    - Anonymous endpoints always count against the IP rate limit (D-017), even when a valid API key or token comes along: otherwise the keys that open sign-up hands out would buy a password guesser a merchant's budget.
   - **Either credential on every endpoint:** a policy scheme sends `Authorization: Bearer` to JWT validation and anything else to the API key scheme. Both give the same `merchant_id` claim, so controllers, merchant scoping and rate limits do not change.
   - **The signing key** comes from configuration (`PanelTokens:SigningKey`, base64 of at least 32 bytes), as a secret in the environment, and the API refuses to start without it outside Development. In Development a missing key is made at startup, so no key is ever committed. Token lifetimes are checked on the application's clock, with no leeway: the same process issues and checks them.
   - The JWT packages bring `Microsoft.Bcl.Cryptography` 10.0.2, which has a known vulnerability (CVE-2026-128145): it is pinned to 11.0.1 with central transitive pinning.

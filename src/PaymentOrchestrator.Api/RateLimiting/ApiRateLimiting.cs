@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
 using PaymentOrchestrator.Api.Authentication;
 
@@ -59,10 +60,13 @@ public static class ApiRateLimiting
 
     // Each merchant gets its own budget, so one busy merchant cannot slow down the others.
     // Anonymous calls share a budget per IP address, which also slows down anyone guessing keys.
+    // Anonymous endpoints (sign-up, sign-in) count per IP even when a valid key or token comes along:
+    // otherwise the keys that open sign-up hands out would buy a password guesser a merchant's budget (D-037).
     private static RateLimitPartition<string> Partition(HttpContext context)
     {
         var limits = context.RequestServices.GetRequiredService<IOptionsMonitor<RateLimitingOptions>>().CurrentValue;
-        var (key, limit) = context.User.Identity?.IsAuthenticated == true
+        var anonymousEndpoint = context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null;
+        var (key, limit) = context.User.Identity?.IsAuthenticated == true && !anonymousEndpoint
             ? ($"merchant:{context.User.GetMerchantId()}", limits.Merchant)
             : ($"ip:{context.Connection.RemoteIpAddress}", limits.Anonymous);
 
