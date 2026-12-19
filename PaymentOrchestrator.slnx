@@ -4,6 +4,7 @@
     <Project Path="src/PaymentOrchestrator.Application/PaymentOrchestrator.Application.csproj" />
     <Project Path="src/PaymentOrchestrator.Infrastructure/PaymentOrchestrator.Infrastructure.csproj" />
     <Project Path="src/PaymentOrchestrator.Api/PaymentOrchestrator.Api.csproj" />
+    <Project Path="src/PaymentOrchestrator.Web/PaymentOrchestrator.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PaymentOrchestrator.UnitTests/PaymentOrchestrator.UnitTests.csproj" />
