@@ -17,7 +17,7 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219125439_AddSimulatorOperations";
+    public override string LastMigrationId => "20261219134223_AddReconciliationRuns";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -334,6 +334,96 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("PaymentRefunds");
             });
 
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Reconciliation.Discrepancy", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("AuthorizationId")
+                    .HasColumnType("uuid");
+
+                b.Property<long?>("ExpectedFee")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(30)");
+
+                b.Property<Guid?>("MerchantId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Operation")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(30)");
+
+                b.Property<long?>("OurAmount")
+                    .HasColumnType("bigint");
+
+                b.Property<int?>("OurCurrency")
+                    .HasColumnType("integer");
+
+                b.Property<Guid?>("PaymentId")
+                    .HasColumnType("uuid");
+
+                b.Property<long?>("ProcessorAmount")
+                    .HasColumnType("bigint");
+
+                b.Property<int?>("ProcessorCurrency")
+                    .HasColumnType("integer");
+
+                b.Property<long?>("ProcessorFee")
+                    .HasColumnType("bigint");
+
+                b.Property<Guid?>("ProcessorReference")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("RunId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MerchantId");
+
+                b.HasIndex("RunId");
+
+                b.ToTable("ReconciliationDiscrepancies");
+            });
+
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Reconciliation.ReconciliationRun", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("CompletedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateOnly>("Day")
+                    .HasColumnType("date");
+
+                b.Property<int>("Matched")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Processor")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<int>("SettlementLines")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Processor", "Day")
+                    .IsUnique();
+
+                b.ToTable("ReconciliationRuns");
+            });
+
         modelBuilder.Entity("PaymentOrchestrator.Domain.Routing.MerchantRouting", b =>
             {
                 b.Property<Guid>("MerchantId")
@@ -574,6 +664,15 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Reconciliation.Discrepancy", b =>
+            {
+                b.HasOne("PaymentOrchestrator.Domain.Reconciliation.ReconciliationRun", null)
+                    .WithMany("Discrepancies")
+                    .HasForeignKey("RunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("PaymentOrchestrator.Domain.Routing.MerchantRouting", b =>
             {
                 b.HasOne("PaymentOrchestrator.Domain.Merchants.Merchant", null)
@@ -612,6 +711,11 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Attempts");
 
                 b.Navigation("Refunds");
+            });
+
+        modelBuilder.Entity("PaymentOrchestrator.Domain.Reconciliation.ReconciliationRun", b =>
+            {
+                b.Navigation("Discrepancies");
             });
 #pragma warning restore 612, 618
     }

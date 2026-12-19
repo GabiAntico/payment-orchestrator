@@ -479,3 +479,35 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **JSON lines:** just as easy to read in code, but processors send CSV or fixed-width files. CSV also opens in a spreadsheet during the demo.
   - **Net amounts (amount minus fee) in one column:** real files often do this. Separate columns make a fee mismatch visible on its own.
   - **Writing the files to disk on a schedule:** one more moving part to clean up. The file of a past day never changes, so it is made when it is asked for.
+
+## D-034 — Reconciliation: a run per processor and day, our side read with Dapper
+
+- **Status:** Accepted · 2026-12-19
+- **Decision:**
+  - **`ReconciliationJob`** (a `BatchJob`, every hour) reconciles each processor's settlement file (D-033) of every past day not reconciled yet, as far back as `LookbackDays` (7). A day is due once it ended more than the **margin** (1 hour) ago.
+  - **`ReconciliationRun`**: one per processor and day (unique index), with the file's line count, the lines that matched exactly, and the **discrepancies**:
+    - `MissingInOurRecords`: the processor settled a capture or refund the orchestrator did not record;
+    - `MissingInSettlement`: the orchestrator recorded one the processor did not settle;
+    - `AmountMismatch`: both know it, with another amount or currency;
+    - `FeeMismatch`: the processor kept another fee than its agreed rate (0 for refunds).
+    - Each discrepancy keeps both sides' amounts and, when the orchestrator knows the payment, its id and merchant.
+  - **`Reconciler`** compares, and it is pure (no I/O), so every rule has a unit test:
+    - **Captures** match by authorization, since there is at most one per authorization.
+    - **Refunds** share no id between the two sides, so they match by authorization and amount, exact matches first. A refund left on each side of one authorization is an amount mismatch.
+    - **Midnight:** the processor records an operation a moment before the orchestrator saves it.
+      - A line of day D matches a record of D or of the margin after it.
+      - A record of D matches a line of D's file or of the last margin of D-1's.
+      - Only lines of D and records of D are reported.
+  - **The orchestrator's side is read with Dapper** (`ReconciliationRecords`): three plain queries (captures, refunds, payments by authorization), on the `DbContext`'s connection.
+    - The SQL runs unchanged on SQL Server and PostgreSQL: identifiers in double quotes, named parameters, `IN` lists expanded by Dapper in chunks of 1,000.
+    - Results have no timestamps: the query returns whether a record is on the day itself (`OnDay`), because the two providers return timestamps as different .NET types.
+  - **Failures:** a settlement file that does not parse, or any error, saves nothing; the day is logged and tried again at the next run. Two instances reconciling the same day: the unique index lets one save.
+- **Reason:**
+  - **Why Dapper:** reconciliation is a read-only report over many rows of several tables. Plain SQL says exactly what is read, returns flat rows, and tracks no entities. EF Core stays for everything that changes state.
+  - **Why a margin:** without it, any operation done a second before midnight would be reported, every night, as missing on one side.
+- **Consequences:**
+  - The Dapper queries run in the tests on SQL Server only. PostgreSQL is checked when the deploy uses it (plan PR 15).
+  - A day is final once reconciled. Running it again after a fix is a follow-up.
+- **Rejected alternatives:**
+  - **EF Core for the reads:** it would work. Dapper is the better fit for a report, and this shows both used where each fits.
+  - **Matching refunds by the merchant's idempotency key:** the processor receives it, but the file does not carry it, as with most processors.

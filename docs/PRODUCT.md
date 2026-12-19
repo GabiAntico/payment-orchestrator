@@ -183,7 +183,7 @@ reference,authorization_id,type,amount,currency,fee,settled_at
 - Amounts and fees are in minor units, always positive. A capture's fee is the processor's rate; a refund has none.
 - In Development, `GET /simulator/{processor}/settlements/{yyyy-MM-dd}` shows a file. It is what a processor would publish, not part of the orchestrator's API, so it exists only there.
 
-A reconciliation job compares each file with the orchestrator's records and reports discrepancies (plan PR 12c):
+A reconciliation job (every hour) compares each processor's file of every past day with the orchestrator's records, and saves what it finds (D-034). A day is reconciled once, at least an hour after it ended, and the last 7 days are caught up after an outage. It reports:
 
 | Discrepancy                  | Meaning                                                              |
 | ---------------------------- | -------------------------------------------------------------------- |
@@ -191,9 +191,11 @@ A reconciliation job compares each file with the orchestrator's records and repo
 | Missing in settlement        | The orchestrator captured a payment the processor did not settle.     |
 | Amount or currency mismatch  | Both sides know the payment, with different amounts.                 |
 | Fee mismatch                 | The processor charged a different fee than its agreed rate.          |
-| Status mismatch              | For example, refunded on one side and captured on the other.         |
+| Status mismatch (plan PR 12d) | For example, captured by the processor while the orchestrator recorded the payment as voided (D-020). |
 
-Reconciliation also resolves payments still left in `Unknown` after the status queries. The simulator injects a few discrepancies on purpose, so the demo has something to find.
+The two sides record an operation a moment apart, so midnight can fall in between: a capture the processor settled at 23:59:59 and the orchestrator saved at 00:00:01 is no discrepancy. Captures match by authorization; refunds, which share no id, by authorization and amount.
+
+The simulator will inject a few discrepancies on purpose, so the demo has something to find, and merchants will see their own (plan PR 12d).
 
 ## Merchants
 

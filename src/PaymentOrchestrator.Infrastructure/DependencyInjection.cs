@@ -13,6 +13,7 @@ using PaymentOrchestrator.Infrastructure.Persistence;
 using PaymentOrchestrator.Infrastructure.Persistence.Postgres;
 using PaymentOrchestrator.Infrastructure.Persistence.SqlServer;
 using PaymentOrchestrator.Infrastructure.Processors;
+using PaymentOrchestrator.Infrastructure.Reconciliation;
 using PaymentOrchestrator.Infrastructure.Routing;
 using PaymentOrchestrator.Infrastructure.Webhooks;
 
@@ -71,6 +72,8 @@ public static class DependencyInjection
         services.AddScoped<IWebhookDeliveryRepository, WebhookDeliveryRepository>();
         services.AddSingleton<IWebhookSender, HttpWebhookSender>();
         services.AddScoped<ISettlementFiles, SimulatedSettlementFiles>();
+        services.AddScoped<IReconciliationRecords, ReconciliationRecords>();
+        services.AddScoped<IReconciliationRunRepository, ReconciliationRunRepository>();
         foreach (var profile in SimulatedProcessors.All)
         {
             services.AddSingleton<IPaymentProcessor>(provider => new SimulatedProcessor(
