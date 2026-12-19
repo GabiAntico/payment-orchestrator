@@ -65,6 +65,8 @@ public static class DependencyInjection
 
         services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<PaymentOrchestratorDbContext>());
         services.AddScoped<IMerchantRepository, MerchantRepository>();
+        services.AddScoped<IPanelUserRepository, PanelUserRepository>();
+        services.AddSingleton<IPasswordHasher, PanelPasswordHasher>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IIdempotencyRecordRepository, IdempotencyRecordRepository>();
         services.AddScoped<IMerchantRoutingRepository, MerchantRoutingRepository>();

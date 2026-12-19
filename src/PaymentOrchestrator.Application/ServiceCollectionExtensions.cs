@@ -15,6 +15,7 @@ public static class ServiceCollectionExtensions
         // The clock is a dependency, so tests can control time.
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<MerchantService>();
+        services.AddScoped<AccountService>();
         services.AddSingleton<ProcessorRouter>();
         services.AddSingleton<ProcessorCircuitBreaker>();
         services.AddScoped<PaymentService>();

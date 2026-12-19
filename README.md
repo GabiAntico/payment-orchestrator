@@ -24,7 +24,7 @@ docker compose up --build
 
 1. In Scalar, call `POST /api/v1/merchants` with `{ "name": "My Store" }`. The response has your `apiKey`: it is shown only once.
 2. Set it as the `ApiKey` authentication in Scalar (it is sent as the `X-Api-Key` header).
-3. Call `GET /api/v1/merchants/me`.
+3. Call `GET /api/v1/merchants/me`. People sign in another way: `POST /api/v1/auth/sign-up` registers a merchant with an email and a password, and `POST /api/v1/auth/token` returns a token to send as `Authorization: Bearer` instead of the key (the `PanelToken` authentication in Scalar).
 4. Call `POST /api/v1/payments` with an `Idempotency-Key` header (any unique value, such as a UUID) and `{ "amount": 1050, "currency": "USD", "paymentMethodToken": "tok_approved" }`. Send it again with the same key: you get the same payment back, not a second one. Other test tokens decline or fail the payment ([`docs/PRODUCT.md`](docs/PRODUCT.md#simulated-processors)).
 5. Call `POST /api/v1/payments/{id}/capture` with the payment's id: it becomes `Captured`. Capturing it again gets a `409` with the code `payment.invalid_transition`. A new payment can be voided instead (`/void`).
 6. Call `POST /api/v1/payments/{id}/refunds` with an `Idempotency-Key` and `{ "amount": 300, "currency": "USD" }`: the payment becomes `PartiallyRefunded`. Asking for more than what is left gets a `422` with the code `payment.refund_exceeds_captured_amount`.
