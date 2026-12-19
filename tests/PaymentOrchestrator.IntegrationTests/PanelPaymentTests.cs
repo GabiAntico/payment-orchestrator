@@ -104,7 +104,7 @@ public sealed class PanelPaymentTests : IAsyncDisposable
 
         unconfirmed.StatusCode.ShouldBe(HttpStatusCode.OK);
         var html = await unconfirmed.Content.ReadAsStringAsync(CancellationToken);
-        html.ShouldContain("The processor did not confirm the refund, so nothing changed.");
+        html.ShouldContain("The processor did not confirm the refund. Try again: the same refund will not happen twice.");
         html.ShouldContain("trying again is the same refund");
         html.ShouldMatch("name=\"Input.Amount\"[^>]*readonly|readonly[^>]*name=\"Input.Amount\"");
         (await merchant.GetPaymentAsync(payment.Id)).RefundedAmount.ShouldBe(0);

@@ -6,10 +6,10 @@ namespace PaymentOrchestrator.Web;
 /// <summary>How the panel shows the API's values.</summary>
 public static class Display
 {
-    /// <summary>Every payment status, in lifecycle order, for the list's filter.</summary>
-    // Far above any payment, far below what a long holds in minor units.
-    private const decimal MaxAmount = 1_000_000_000_000m;
+    /// <summary>The largest amount <see cref="TryParseAmount"/> accepts: far above any payment, far below what a long holds in minor units.</summary>
+    public const decimal MaxAmount = 1_000_000_000_000m;
 
+    /// <summary>Every payment status, in lifecycle order, for the list's filter.</summary>
     public static readonly IReadOnlyList<string> PaymentStatuses =
         ["Pending", "Authorized", "Declined", "Failed", "Unknown", "Captured", "Voided", "Expired", "PartiallyRefunded", "Refunded"];
 
@@ -49,9 +49,9 @@ public static class Display
             (_, "account.email_taken") => "That email already has an account. Sign in instead.",
             (_, "payment.refund_exceeds_captured_amount") => "That is more than what is left to refund.",
             (_, "payment.invalid_transition") => "This payment cannot be refunded in its current status. Reload the page.",
-            (_, "idempotency.key_in_use") => "This refund is still being processed. Reload the page in a moment.",
+            (_, "idempotency.key_in_use") => "This refund is still being processed. Try again in a moment: the same refund will not happen twice.",
             (_, "idempotency.key_reused") => "This form was already sent with another amount. Enter the amount again.",
-            (_, "processor_unavailable") => "The processor did not confirm the refund, so nothing changed. Try again.",
+            (_, "processor_unavailable") => "The processor did not confirm the refund. Try again: the same refund will not happen twice.",
             (_, "concurrency_conflict") => "The payment changed at the same moment. Reload the page and try again.",
             (ApiError.Unauthorized, _) => "The email or the password is wrong.",
             (ApiError.TooManyRequests, _) => "Too many attempts. Wait a minute and try again.",
