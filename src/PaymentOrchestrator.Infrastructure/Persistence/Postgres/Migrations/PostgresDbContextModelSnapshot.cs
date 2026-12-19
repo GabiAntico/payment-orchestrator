@@ -17,7 +17,7 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218150902_AddWebhookDeliveries";
+    public override string LastMigrationId => "20261219125439_AddSimulatorOperations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -463,6 +463,59 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("WebhookEndpoints");
+            });
+
+        modelBuilder.Entity("PaymentOrchestrator.Infrastructure.Processors.SimulatorOperation", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<long>("Amount")
+                    .HasColumnType("bigint");
+
+                b.Property<bool>("Approved")
+                    .HasColumnType("boolean");
+
+                b.Property<Guid>("AuthorizationId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Currency")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Key")
+                    .IsRequired()
+                    .HasMaxLength(255)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(255)");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<DateTimeOffset>("OccurredAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Processor")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(100)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(100)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Processor", "OccurredAt");
+
+                b.HasIndex("Processor", "AuthorizationId", "Kind", "Key")
+                    .IsUnique();
+
+                b.ToTable("SimulatorOperations");
             });
 
         modelBuilder.Entity("PaymentOrchestrator.Domain.Payments.IdempotencyRecord", b =>

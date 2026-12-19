@@ -1,5 +1,7 @@
-using System.Collections.Concurrent;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using PaymentOrchestrator.Application.Payments;
+using PaymentOrchestrator.Infrastructure.Persistence;
 
 namespace PaymentOrchestrator.Infrastructure.Processors;
 
@@ -9,11 +11,10 @@ namespace PaymentOrchestrator.Infrastructure.Processors;
 /// is approved. Tokens naming one processor (<c>tok_alpha_unavailable</c>) fail only there, to show failover.
 /// </summary>
 /// <remarks>
-/// It remembers what it did with each authorization, to answer status queries (D-027). Only in memory:
-/// after a restart it no longer knows earlier authorizations and answers NotFound, which a real processor,
-/// with its own database, would not.
+/// It keeps what it did in its own records (<see cref="SimulatorOperation"/>, D-032), as a real processor
+/// would: status queries are answered from them, after a restart too.
 /// </remarks>
-internal sealed class SimulatedProcessor(ProcessorProfile profile) : IPaymentProcessor
+internal sealed class SimulatedProcessor(ProcessorProfile profile, IServiceScopeFactory scopes, TimeProvider timeProvider) : IPaymentProcessor
 {
     public const string DeclinedInsufficientFunds = "tok_declined_insufficient_funds";
     public const string DeclinedCardBlocked = "tok_declined_card_blocked";
@@ -29,14 +30,12 @@ internal sealed class SimulatedProcessor(ProcessorProfile profile) : IPaymentPro
     private readonly string unavailableHere = $"tok_{profile.Name}_unavailable";
     private readonly string timeoutHere = $"tok_{profile.Name}_timeout";
 
-    // What this processor did with each authorization it processed, by the id it was sent with.
-    private readonly ConcurrentDictionary<Guid, AuthorizationStatusResult> processed = new();
-
     public ProcessorProfile Profile => profile;
 
-    public Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken)
+    public async Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken)
     {
-        var (answer, done) = request.PaymentMethodToken switch
+        ArgumentNullException.ThrowIfNull(request);
+        var (answer, processed) = request.PaymentMethodToken switch
         {
             DeclinedInsufficientFunds => Declined("insufficient_funds"),
             DeclinedCardBlocked => Declined("card_blocked"),
@@ -48,24 +47,92 @@ internal sealed class SimulatedProcessor(ProcessorProfile profile) : IPaymentPro
             _ => (new AuthorizationResult(AuthorizationOutcome.Approved), Approved()),
         };
 
-        // Repeated requests with the same id are one authorization: the first outcome stays.
-        if (done is not null)
+        if (processed is not null)
         {
-            processed.TryAdd(request.AttemptId, done);
+            await RecordAsync(
+                SimulatorOperation.Authorization(
+                    profile.Name, request.AttemptId, request.Amount, processed.Status == AuthorizationStatus.Approved, processed.Reason, timeProvider.GetUtcNow()));
         }
 
-        return Task.FromResult(answer);
+        return answer;
     }
 
-    public Task<AuthorizationStatusResult> GetAuthorizationAsync(Guid authorizationId, CancellationToken cancellationToken) =>
-        Task.FromResult(processed.GetValueOrDefault(authorizationId) ?? new AuthorizationStatusResult(AuthorizationStatus.NotFound));
+    public async Task<AuthorizationStatusResult> GetAuthorizationAsync(Guid authorizationId, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var authorization = await scope.ServiceProvider.GetRequiredService<PaymentOrchestratorDbContext>().Set<SimulatorOperation>()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                operation => operation.Processor == profile.Name
+                    && operation.AuthorizationId == authorizationId
+                    && operation.Kind == SimulatorOperationKind.Authorization,
+                cancellationToken);
 
-    // Every authorization this simulator approved can be captured or voided, and every capture refunded.
-    public Task<bool> CaptureAsync(PaymentOperationRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
+        return authorization switch
+        {
+            null => new AuthorizationStatusResult(AuthorizationStatus.NotFound),
+            { Approved: true } => Approved(),
+            _ => new AuthorizationStatusResult(AuthorizationStatus.Declined, authorization.Reason),
+        };
+    }
 
-    public Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
+    // Every authorization this simulator approved can be captured or voided, and every capture refunded. It
+    // accepts both a capture and a void of one authorization, which a real processor would not: reconciliation
+    // reports it (D-020, plan PR 12c).
+    public async Task<bool> CaptureAsync(PaymentOperationRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await RecordAsync(SimulatorOperation.Of(profile.Name, SimulatorOperationKind.Capture, request.AuthorizationId, request.Amount, timeProvider.GetUtcNow()));
+        return true;
+    }
 
-    public Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
+    public async Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await RecordAsync(SimulatorOperation.Of(profile.Name, SimulatorOperationKind.Void, request.AuthorizationId, request.Amount, timeProvider.GetUtcNow()));
+        return true;
+    }
+
+    public async Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await RecordAsync(SimulatorOperation.Of(
+            profile.Name, SimulatorOperationKind.Refund, request.AuthorizationId, request.Amount, timeProvider.GetUtcNow(), request.IdempotencyKey));
+        return true;
+    }
+
+    /// <summary>
+    /// Saves what the processor did, in a transaction of its own. A repeated request is the same operation:
+    /// the first record stays. Never cancelled by the caller: a processor does not undo its work because
+    /// the client stopped waiting.
+    /// </summary>
+    private async Task RecordAsync(SimulatorOperation operation)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<PaymentOrchestratorDbContext>();
+        if (await ExistsAsync(context, operation))
+        {
+            return;
+        }
+
+        context.Set<SimulatorOperation>().Add(operation);
+        try
+        {
+            await context.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException exception) when (context.IsUniqueConstraintViolation(exception))
+        {
+            // The same request, recorded at the same moment by another call: one operation.
+        }
+    }
+
+    private static Task<bool> ExistsAsync(PaymentOrchestratorDbContext context, SimulatorOperation operation) =>
+        context.Set<SimulatorOperation>().AnyAsync(
+            existing => existing.Processor == operation.Processor
+                && existing.AuthorizationId == operation.AuthorizationId
+                && existing.Kind == operation.Kind
+                && existing.Key == operation.Key,
+            CancellationToken.None);
 
     private static (AuthorizationResult, AuthorizationStatusResult?) Declined(string reason) =>
         (new AuthorizationResult(AuthorizationOutcome.Declined, reason), new AuthorizationStatusResult(AuthorizationStatus.Declined, reason));

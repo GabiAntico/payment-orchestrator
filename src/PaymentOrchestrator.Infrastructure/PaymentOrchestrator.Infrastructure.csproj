@@ -12,8 +12,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The webhook sender and its connection guard are internal: tested directly. -->
+    <!-- Internal types tested directly: the webhook sender and its connection guard, the simulators' records. -->
     <InternalsVisibleTo Include="PaymentOrchestrator.UnitTests" />
+    <InternalsVisibleTo Include="PaymentOrchestrator.IntegrationTests" />
   </ItemGroup>
 
 </Project>

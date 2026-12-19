@@ -71,7 +71,8 @@ public static class DependencyInjection
         services.AddSingleton<IWebhookSender, HttpWebhookSender>();
         foreach (var profile in SimulatedProcessors.All)
         {
-            services.AddSingleton<IPaymentProcessor>(new SimulatedProcessor(profile));
+            services.AddSingleton<IPaymentProcessor>(provider => new SimulatedProcessor(
+                profile, provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<TimeProvider>()));
         }
 
         return services;

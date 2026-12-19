@@ -331,14 +331,14 @@ Architecture, technology and process decisions, with the reasoning behind them. 
     - **Pending, an error, a timeout, a processor no longer configured, or an open circuit (D-026):** the payment stays `Unknown`, for the next run.
     - A payment that never had an attempt (the request stopped before routing it) is `Failed` without asking anyone: no processor was asked, so nothing was charged.
   - `Payment.ResolveAsAuthorized` only accepts an `Unknown` payment. The attempts keep what was seen at the time: the timeout stays a timeout.
-  - The simulated processors remember what they did with each authorization, in memory. `tok_processor_timeout` and `tok_{name}_timeout` time out after authorizing; the new `tok_processor_timeout_not_processed` times out without processing.
+  - The simulated processors remember what they did with each authorization (in memory at first; in their own records since D-032). `tok_processor_timeout` and `tok_{name}_timeout` time out after authorizing; the new `tok_processor_timeout_not_processed` times out without processing.
 - **Reason:** `Unknown` means "the customer may have been charged". Leaving it until reconciliation (the next day's settlement file) blocks the merchant: it can neither capture nor tell the customer. Most processors answer a status query in seconds.
 - **Rejected alternatives:**
   - **Retrying the authorization with the same idempotency key:** it would answer the same question, but a processor that never got the first request would then charge, which may not be what the merchant wants minutes later.
   - **An endpoint for the merchant to resolve a payment on demand:** possible later; the job covers every payment without the merchant doing anything.
   - **A new index on `(Status, UpdatedAt)`:** `Unknown` payments are few, and the `(Status, AuthorizedAt)` index already finds them by its first column. An index on `UpdatedAt` would be rewritten by every change to every payment.
 - **Limits and follow-ups:**
-  - The simulator's memory is lost on restart: it then answers `NotFound` for earlier authorizations, which a real processor would not. Settlement files (plan PR 12) will need a durable record of what each simulated processor did.
+  - ~~The simulator's memory is lost on restart~~: since D-032 the simulators keep their records in the database, and answer status queries after a restart too.
   - A payment whose processor never answers is asked every minute. When there are many, add a backoff per payment (a next-check time).
   - Both jobs share their paging loop, `BatchJob`, extracted ahead of the webhook delivery job (the third one).
 
@@ -441,3 +441,24 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **A new delivery row per redelivery:** keeps the full history, but needs a history view to be useful. Logging each attempt is a follow-up.
   - **Redelivering every dead delivery at once:** convenient after an outage, but easy to misuse. It can come with the merchant panel (plan PRs 13–14).
   - **Offset paging (`page=3`):** rows move between pages as new deliveries arrive. The cursor does not.
+
+## D-032 — The simulated processors keep durable records of their own
+
+- **Status:** Accepted · 2026-12-19
+- **Decision:**
+  - Each simulated processor writes what it does to `SimulatorOperations`: one row per operation, with the processor, the kind, the authorization it is about, the amount and currency, and when it happened.
+    - Kinds: an authorization (approved or declined, with the reason), a capture, a void, a refund (with the merchant's key).
+  - **Its own transaction**, in a scope of its own, before it answers. A real processor commits its work before it replies, whatever the orchestrator then saves. The two records can therefore disagree, and that is what reconciliation looks for (plan PRs 12b and 12c).
+  - **Never cancelled by the caller:** the write ignores the request's cancellation token. A processor does not undo its work because the client stopped waiting.
+  - **Each operation happens once:** a unique index on processor, authorization, kind and key. A repeated request finds the first record; two at the same moment are told apart by the index, and the loser is ignored.
+    - The key is empty for everything but refunds, never null. SQL Server allows one null per unique index, PostgreSQL any number.
+  - **No foreign keys** to the orchestrator's tables: two systems, linked only by the ids they exchange.
+  - Status queries (D-027) read these records, so they survive a restart.
+  - The table lives in the same database for the demo. A real processor's records would be elsewhere, reached through its API and its settlement files.
+- **Reason:**
+  - Reconciliation compares what the processors did with what the orchestrator recorded. The processors' side has to exist outside the orchestrator's own tables, and outlive the process.
+  - Keeping it in memory lost it on every restart (D-027).
+- **Rejected alternatives:**
+  - **Files per processor:** they would need their own locking and would not survive a container being replaced.
+  - **A second database:** more realistic, but one more thing to run for the demo, and the separation already holds through the separate transactions and the lack of foreign keys.
+- **Known difference from a real processor:** the simulator accepts both a capture and a void of the same authorization (D-020). That is kept on purpose, so reconciliation can show the race (plan PR 12c).
