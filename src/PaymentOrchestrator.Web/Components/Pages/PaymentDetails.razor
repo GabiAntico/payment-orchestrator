@@ -256,6 +256,13 @@ else
         // amount. But with no answer, or a processor that did not confirm, the refund may have happened: the
         // next try must be the same request, same key and same amount, so it happens once (D-040).
         retrying = result.Error is ApiError.Unavailable || result.Code == "idempotency.key_in_use";
+
+        // The key already made a refund with another amount (the form was sent again after it): that refund is
+        // done and listed below. Another amount is another refund, so it needs a key of its own.
+        if (result.Code == "idempotency.key_reused")
+        {
+            Input.IdempotencyKey = NewKey();
+        }
     }
 
     private static string NewKey() => Guid.NewGuid().ToString("D", CultureInfo.InvariantCulture);

@@ -50,7 +50,7 @@ public static class Display
             (_, "payment.refund_exceeds_captured_amount") => "That is more than what is left to refund.",
             (_, "payment.invalid_transition") => "This payment cannot be refunded in its current status. Reload the page.",
             (_, "idempotency.key_in_use") => "This refund is still being processed. Try again in a moment: the same refund will not happen twice.",
-            (_, "idempotency.key_reused") => "This form was already sent with another amount. Enter the amount again.",
+            (_, "idempotency.key_reused") => "This form already made a refund, listed below. Check it before refunding more: sending the form again makes a new refund.",
             (_, "processor_unavailable") => "The processor did not confirm the refund. Try again: the same refund will not happen twice.",
             (_, "concurrency_conflict") => "The payment changed at the same moment. Reload the page and try again.",
             (ApiError.Unauthorized, _) => "The email or the password is wrong.",

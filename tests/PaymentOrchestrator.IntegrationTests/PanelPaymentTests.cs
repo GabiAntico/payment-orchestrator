@@ -91,6 +91,32 @@ public sealed class PanelPaymentTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_form_sent_again_with_another_amount_after_its_refund_says_so_and_gets_a_new_key()
+    {
+        var (browser, merchant) = await panel.SignedUpAsync(api);
+        var payment = await merchant.CapturedPaymentAsync();
+        var form = PanelPages.FormFields(await browser.ReadPageAsync($"/payments/{payment.Id}"));
+        form["Input.Amount"] = "2.50";
+        (await PostAsync(browser, $"/payments/{payment.Id}", form)).StatusCode.ShouldBe(HttpStatusCode.Redirect);
+
+        // The answer was lost, say, and the person sends the same form again with another amount.
+        form["Input.Amount"] = "3.00";
+        var reused = await PostAsync(browser, $"/payments/{payment.Id}", form);
+
+        reused.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var html = await reused.Content.ReadAsStringAsync(CancellationToken);
+        html.ShouldContain("This form already made a refund, listed below.");
+        (await merchant.GetPaymentAsync(payment.Id)).RefundedAmount.ShouldBe(250);
+        var again = PanelPages.FormFields(html);
+        again["Input.IdempotencyKey"].ShouldNotBe(form["Input.IdempotencyKey"]);
+
+        // Sent again, it is a new refund.
+        again["Input.Amount"] = "3.00";
+        (await PostAsync(browser, $"/payments/{payment.Id}", again)).StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        (await merchant.GetPaymentAsync(payment.Id)).Refunds.Select(refund => refund.Amount).ShouldBe([250L, 300L]);
+    }
+
+    [Fact]
     public async Task A_refund_the_processor_did_not_confirm_is_tried_again_as_the_same_request()
     {
         var processor = new ForgetfulRefundProcessor();

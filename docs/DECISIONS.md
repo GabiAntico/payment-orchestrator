@@ -626,6 +626,7 @@ Architecture, technology and process decisions, with the reasoning behind them. 
     - after a refund the panel redirects to the page with `?refunded={refundId}` (post/redirect/get), so a reload shows the result and sends nothing;
     - the API saves the key only with a refund, so when it refuses one (more than what is left, wrong state) nothing is left behind, and the person can correct the amount and send the same form again;
     - when the refund may have happened anyway (no answer, a processor that did not confirm, the key in use), the amount becomes read-only and the key stays: trying again is the same request, same key and same amount, so the processor refunds once. Leaving the page instead and starting over is a new refund; if the first one did happen at the processor, reconciliation reports it (D-034).
+    - when the key already made a refund with another amount (the form sent again after a refund whose answer was lost), the API refuses it (`idempotency.key_reused`): the page says a refund was made, lists it, and gives the form a new key, since another amount is another refund.
   - Messages come from the problem's stable `code` (D-020), not from its text.
 - **Reason:** refunds move money back to a customer; a panel that refunds twice because a person clicked twice would be worse than no panel.
 - **Rejected alternatives:**
