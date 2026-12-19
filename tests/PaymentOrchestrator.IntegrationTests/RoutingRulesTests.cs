@@ -121,8 +121,90 @@ public class RoutingRulesTests(ApiFactory factory)
         saved.ShouldBeOneOf($"{Describe(BigUsd)} / {Describe(Ars)}", Describe(Ars));
     }
 
+    [Fact]
+    public async Task The_rules_revision_is_their_etag_and_grows_with_every_save()
+    {
+        var client = await factory.MerchantClientAsync();
+
+        (await ETagAsync(client)).ShouldBe("\"0\"");
+        var first = await PutAsync(client, "\"0\"", Ars);
+        first.StatusCode.ShouldBe(HttpStatusCode.OK);
+        first.Headers.ETag?.Tag.ShouldBe("\"1\"");
+        (await ETagAsync(client)).ShouldBe("\"1\"");
+
+        var second = await PutAsync(client, "\"1\"", BigUsd);
+        second.StatusCode.ShouldBe(HttpStatusCode.OK);
+        second.Headers.ETag?.Tag.ShouldBe("\"2\"");
+        (await PutAsync(client, "\"2\"")).Headers.ETag?.Tag.ShouldBe("\"3\""); // Back to the default is a save too.
+    }
+
+    [Fact]
+    public async Task Rules_edited_from_an_old_revision_are_refused_and_the_newer_ones_stay()
+    {
+        var client = await factory.MerchantClientAsync();
+        var read = await ETagAsync(client);
+        (await PutAsync(client, read, Ars)).EnsureSuccessStatusCode(); // Someone else saves first.
+
+        var stale = await PutAsync(client, read, BigUsd);
+
+        await stale.ShouldBeProblemAsync(HttpStatusCode.PreconditionFailed, DomainExceptionHandler.StaleRevisionCode);
+        var saved = await (await client.GetAsync(Path, CancellationToken)).ReadAsync<RoutingRulesResponse>();
+        saved.Rules.Select(Describe).ShouldBe([Describe(Ars)]);
+        (await ETagAsync(client)).ShouldBe("\"1\"");
+    }
+
+    [Fact]
+    public async Task Without_if_match_or_with_a_star_the_rules_are_replaced_whatever_they_are()
+    {
+        var client = await factory.MerchantClientAsync();
+        (await PutAsync(client, Ars)).EnsureSuccessStatusCode();
+
+        (await PutAsync(client, "*", BigUsd)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await PutAsync(client, ifMatch: null, Ars)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        (await ETagAsync(client)).ShouldBe("\"3\"");
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("W/\"1\"")]
+    [InlineData("\"1\", \"2\"")]
+    [InlineData("\"-1\"")]
+    [InlineData("\"abc\"")]
+    [InlineData("\"\"")]
+    public async Task An_if_match_that_is_not_one_of_our_etags_is_a_bad_request(string ifMatch)
+    {
+        var client = await factory.MerchantClientAsync();
+
+        var response = await PutAsync(client, ifMatch, Ars);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ETagAsync(client)).ShouldBe("\"0\"");
+    }
+
+    private static async Task<string?> ETagAsync(HttpClient client)
+    {
+        var response = await client.GetAsync(Path, CancellationToken);
+        response.EnsureSuccessStatusCode();
+        return response.Headers.ETag?.Tag;
+    }
+
     private static Task<HttpResponseMessage> PutAsync(HttpClient client, params RoutingRuleDto[] rules) =>
         client.PutAsJsonAsync(Path, new ReplaceRoutingRulesRequest(rules), PaymentApi.Json, CancellationToken);
+
+    private static Task<HttpResponseMessage> PutAsync(HttpClient client, string? ifMatch, params RoutingRuleDto[] rules)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Put, Path)
+        {
+            Content = JsonContent.Create(new ReplaceRoutingRulesRequest(rules), options: PaymentApi.Json),
+        };
+        if (ifMatch is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        }
+
+        return client.SendAsync(request, CancellationToken);
+    }
 
     private static async Task<string?> CreateAsync(HttpClient client, long amount, Currency currency)
     {

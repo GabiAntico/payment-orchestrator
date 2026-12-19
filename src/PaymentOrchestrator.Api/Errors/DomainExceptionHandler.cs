@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using PaymentOrchestrator.Application.Abstractions;
@@ -6,12 +7,14 @@ using PaymentOrchestrator.Domain.Common;
 namespace PaymentOrchestrator.Api.Errors;
 
 /// <summary>
-/// Turns broken business rules and concurrency conflicts into problem details with a stable
+/// Turns broken business rules, concurrency conflicts and stale revisions into problem details with a stable
 /// <c>code</c>, so controllers stay thin and clients can react to each case (D-020).
 /// </summary>
 public sealed class DomainExceptionHandler(IProblemDetailsService problemDetailsService) : IExceptionHandler
 {
     public const string ConcurrencyConflictCode = "concurrency_conflict";
+
+    public const string StaleRevisionCode = "stale_revision";
 
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
@@ -30,6 +33,15 @@ public sealed class DomainExceptionHandler(IProblemDetailsService problemDetails
                 Title = "The resource was changed by another request at the same time.",
                 Detail = "Read it again, and retry if the change still makes sense.",
                 Extensions = { ["code"] = ConcurrencyConflictCode },
+            },
+            StaleRevisionException stale => new ProblemDetails
+            {
+                Status = StatusCodes.Status412PreconditionFailed,
+                Title = "The resource changed since it was read.",
+                Detail = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"It was edited from revision {stale.Expected}, and it is now at revision {stale.Current}. Nothing was saved: read it again."),
+                Extensions = { ["code"] = StaleRevisionCode },
             },
             _ => null,
         };

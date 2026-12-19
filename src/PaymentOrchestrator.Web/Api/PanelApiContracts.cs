@@ -56,6 +56,26 @@ public sealed record RefundRequest(long Amount, string Currency);
 
 public sealed record Refund(Guid Id, long Amount, string Currency, string PaymentStatus, long PaymentRefundedAmount);
 
+/// <summary>A processor payments can go to (<c>GET /api/v1/processors</c>).</summary>
+public sealed record Processor(string Name, IReadOnlyList<string> Currencies, int FeeBasisPoints, IReadOnlyList<FixedFee> FixedFees, string Circuit)
+{
+    public bool Accepts(string currency) => Currencies.Contains(currency, StringComparer.Ordinal);
+}
+
+public sealed record FixedFee(long Amount, string Currency);
+
+/// <summary>A routing rule as the API has it: a null condition matches every payment. Amounts in minor units.</summary>
+public sealed record RoutingRule(string? Currency, long? MinAmount, long? MaxAmount, IReadOnlyList<string> Processors);
+
+/// <param name="ETag">The rules' revision, from the <c>ETag</c> header: sent back as <c>If-Match</c> when saving (D-041).</param>
+public sealed record RoutingRules(IReadOnlyList<RoutingRule> Rules, DateTimeOffset? UpdatedAt)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ETag { get; init; }
+}
+
+public sealed record ReplaceRoutingRulesRequest(IReadOnlyList<RoutingRule> Rules);
+
 /// <summary>Which payments to list; null filters nothing. Days are UTC, both included.</summary>
 public sealed record PaymentQuery(string? Status, DateOnly? From, DateOnly? To, Guid? After);
 
@@ -84,6 +104,9 @@ public enum ApiError
 
     /// <summary>Refused because of the current state, such as an email that has an account (409).</summary>
     Conflict,
+
+    /// <summary>Changed since it was read: someone saved another version in the meantime (412).</summary>
+    Stale,
 
     /// <summary>A broken business rule, such as refunding more than what is left (422).</summary>
     Unprocessable,

@@ -23,6 +23,15 @@ public sealed class MerchantRouting
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
+    /// <summary>
+    /// 0 when the rules are first saved, then one more on every save. The database layer keeps it (it is the
+    /// row's concurrency token); clients see it as the rules' revision (D-041).
+    /// </summary>
+    public int Version { get; private set; }
+
+    /// <summary>The rules' revision: 0 before the merchant saves any, then 1, 2, … one per save (D-041).</summary>
+    public static int RevisionOf(MerchantRouting? routing) => routing is null ? 0 : routing.Version + 1;
+
     /// <exception cref="DomainException">More than <see cref="MaxRules"/> rules.</exception>
     public static MerchantRouting Create(Guid merchantId, IReadOnlyList<RoutingRule> rules, DateTimeOffset now)
     {

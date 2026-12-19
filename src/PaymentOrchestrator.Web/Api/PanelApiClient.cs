@@ -75,7 +75,36 @@ public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logg
             },
             cancellationToken);
 
-    private async Task<ApiResult<T>> SendAsync<T>(Func<HttpRequestMessage> createRequest, CancellationToken cancellationToken)
+    /// <summary>The processors payments can be sent to, with their currencies, fees and circuit state.</summary>
+    public Task<ApiResult<List<Processor>>> GetProcessorsAsync(string accessToken, CancellationToken cancellationToken) =>
+        SendAsync<List<Processor>>(() => Authorized(HttpMethod.Get, "api/v1/processors", accessToken), cancellationToken);
+
+    /// <summary>The merchant's routing rules, in order, with their revision (<see cref="RoutingRules.ETag"/>).</summary>
+    public Task<ApiResult<RoutingRules>> GetRoutingRulesAsync(string accessToken, CancellationToken cancellationToken) =>
+        SendAsync<RoutingRules>(() => Authorized(HttpMethod.Get, "api/v1/routing-rules", accessToken), cancellationToken, WithETag);
+
+    /// <summary>
+    /// Replaces all of the merchant's routing rules, only if they are still at <paramref name="etag"/>: otherwise
+    /// nothing changes and the answer is <see cref="ApiError.Stale"/> (D-041).
+    /// </summary>
+    public Task<ApiResult<RoutingRules>> ReplaceRoutingRulesAsync(
+        string accessToken, IReadOnlyList<RoutingRule> rules, string etag, CancellationToken cancellationToken) =>
+        SendAsync<RoutingRules>(
+            () =>
+            {
+                var message = Authorized(HttpMethod.Put, "api/v1/routing-rules", accessToken);
+                message.Content = JsonContent.Create(new ReplaceRoutingRulesRequest(rules));
+                message.Headers.TryAddWithoutValidation("If-Match", etag);
+                return message;
+            },
+            cancellationToken,
+            WithETag);
+
+    private static RoutingRules WithETag(RoutingRules rules, HttpResponseMessage response) => rules with { ETag = response.Headers.ETag?.Tag };
+
+    // read: what the value takes from the answer's headers, such as the ETag.
+    private async Task<ApiResult<T>> SendAsync<T>(
+        Func<HttpRequestMessage> createRequest, CancellationToken cancellationToken, Func<T, HttpResponseMessage, T>? read = null)
         where T : class
     {
         try
@@ -85,7 +114,9 @@ public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logg
             if (response.IsSuccessStatusCode)
             {
                 var value = await response.Content.ReadFromJsonAsync<T>(cancellationToken);
-                return value is null ? Unavailable<T>(request, "an empty body") : ApiResult<T>.Success(value);
+                return value is null
+                    ? Unavailable<T>(request, "an empty body")
+                    : ApiResult<T>.Success(read is null ? value : read(value, response));
             }
 
             ApiError? error = response.StatusCode switch
@@ -94,6 +125,7 @@ public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logg
                 HttpStatusCode.Unauthorized => ApiError.Unauthorized,
                 HttpStatusCode.NotFound => ApiError.NotFound,
                 HttpStatusCode.Conflict => ApiError.Conflict,
+                HttpStatusCode.PreconditionFailed => ApiError.Stale,
                 HttpStatusCode.UnprocessableEntity => ApiError.Unprocessable,
                 HttpStatusCode.TooManyRequests => ApiError.TooManyRequests,
                 HttpStatusCode.ServiceUnavailable => ApiError.Unavailable,

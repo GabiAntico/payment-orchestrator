@@ -20,17 +20,32 @@ public sealed class RoutingService(
     /// <exception cref="DomainException">
     /// A rule is invalid, or names a processor that does not exist or does not accept the rule's currency.
     /// </exception>
+    /// <param name="expectedRevision">
+    /// The revision the rules were edited from (<see cref="MerchantRouting.RevisionOf"/>), or null to replace
+    /// whatever is saved.
+    /// </param>
+    /// <exception cref="StaleRevisionException">The rules are no longer at <paramref name="expectedRevision"/>.</exception>
     /// <exception cref="ConcurrencyConflictException">Another request replaced the rules at the same time.</exception>
     public async Task<MerchantRouting> ReplaceAsync(
-        Guid merchantId, IReadOnlyList<RoutingRule> rules, CancellationToken cancellationToken)
+        Guid merchantId, IReadOnlyList<RoutingRule> rules, int? expectedRevision, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(rules);
+        var routing = await routings.FindForUpdateAsync(merchantId, cancellationToken);
+
+        // Edited from rules that someone replaced since: saving would undo that change without anyone seeing it.
+        // A save between this check and ours is caught by the version in the UPDATE (D-024).
+        var current = MerchantRouting.RevisionOf(routing);
+        if (expectedRevision is { } expected && expected != current)
+        {
+            throw new StaleRevisionException(expected, current);
+        }
+
         foreach (var rule in rules)
         {
             EnsureProcessorsCanServe(rule);
         }
 
         var now = timeProvider.GetUtcNow();
-        var routing = await routings.FindForUpdateAsync(merchantId, cancellationToken);
         if (routing is null)
         {
             routing = MerchantRouting.Create(merchantId, rules, now);

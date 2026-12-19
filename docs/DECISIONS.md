@@ -635,3 +635,23 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Disabling the button with JavaScript:** it helps, but does not cover a retry after a lost answer, and the pages work without JavaScript (D-039).
   - **A separate refunds list endpoint:** one more call for every detail page, for a list the payment already has.
 - **Follow-ups:** capture and void from the panel; refunds in other currencies' minor units, if one with other than two decimals is ever supported.
+
+## D-041 — Routing rules editor in the panel, saved only from the revision it was opened at
+
+- **Status:** Accepted · 2026-12-19
+- **Decision:**
+  - **`/routing`** in the panel (D-039) edits the merchant's routing rules (D-024) and lists the processors with their currencies, fees and circuit state (D-026), so the person sees what each rule can choose.
+  - **The form edits a copy of the rules on the server's answers, without JavaScript:** Add, Up, Down and Remove are submit buttons that send the whole form and get it back changed; only Save calls the API. The form's first button, out of sight, is Save, so Enter in a field saves instead of moving a rule.
+  - **The panel checks each rule before saving and says which one to fix** ("Rule 2: charlie does not accept ARS."): amounts in the same format as refunds (D-040), a range only with a currency, 1 to 5 different processors that accept it. The API checks them again and stays the authority; its codes have messages too.
+  - **The rules have a revision, and saving needs it (optimistic concurrency over HTTP):**
+    - `GET /api/v1/routing-rules` sends it as an `ETag`: `"0"` before any rules are saved, then one more per save. It is the row's version, which already guarded two saves at once (D-024), now visible.
+    - `PUT` with `If-Match` replaces the rules only if they are still at that revision; otherwise `412 Precondition Failed`, code `stale_revision`, and nothing changes. A save between that check and ours is still a `409` from the version in the `UPDATE`.
+    - Without `If-Match`, or with `*`, `PUT` replaces whatever is saved, as before: an additive change for scripts using the API key. An `If-Match` that is not one of these tags (a weak tag, a list) is a `400`.
+    - The panel always sends it. When the rules changed while the person was editing (another tab, another person, a script), the page shows the rules saved now, keeps the person's edit in the form, and takes the new revision: the next Save knowingly replaces them.
+- **Reason:** the rules are replaced as a whole, so the last save wins. Without a revision, a person editing an old copy would silently undo someone else's change, and payments would follow rules nobody chose.
+- **Rejected alternatives:**
+  - **Last save wins:** simple, and wrong exactly when two people manage the same merchant.
+  - **Comparing `updatedAt`:** a time is not a counter; two saves in the same instant, or a clock that does not move in tests, would look like no change.
+  - **Locking the rules while someone edits:** needs leases and their expiry, for a page that may be left open for hours.
+  - **Editing in the browser with JavaScript (or Blazor interactive):** smoother, but the panel works as plain forms (D-039), and the server still has to check every rule.
+- **Follow-ups:** a preview of where a payment of a given currency and amount would go; cache the rules per merchant (D-024).
