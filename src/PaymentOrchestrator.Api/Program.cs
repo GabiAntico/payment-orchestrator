@@ -69,6 +69,9 @@ builder.Services.AddUnknownPaymentResolutionJob(builder.Configuration);
 // Sends the payment events to the merchants' webhook endpoints, with retries (D-030).
 builder.Services.AddWebhookDeliveryJob(builder.Configuration);
 
+// Compares the processors' settlement files with the orchestrator's records (D-034).
+builder.Services.AddReconciliationJob(builder.Configuration);
+
 // Readiness checks the dependencies needed to serve requests; liveness checks nothing (D-014).
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<PaymentOrchestratorDbContext>("database", tags: [ReadinessTag]);
