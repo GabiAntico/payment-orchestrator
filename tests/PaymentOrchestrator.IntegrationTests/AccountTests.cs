@@ -1,14 +1,21 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using PaymentOrchestrator.Api.Accounts;
 using PaymentOrchestrator.Api.Authentication;
 using PaymentOrchestrator.Api.Merchants;
+using PaymentOrchestrator.Application.Merchants;
 using PaymentOrchestrator.Domain.Common;
+using PaymentOrchestrator.Domain.Merchants;
+using PaymentOrchestrator.Infrastructure.Merchants;
+using PaymentOrchestrator.Infrastructure.Persistence;
 using Shouldly;
 
 namespace PaymentOrchestrator.IntegrationTests;
@@ -97,6 +104,28 @@ public class AccountTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task A_password_hashed_with_older_settings_is_hashed_again_at_sign_in()
+    {
+        var email = NewEmail();
+        (await SignUpAsync(factory, "Acme", email)).EnsureSuccessStatusCode();
+        var olderHash = new PasswordHasher<object>(Options.Create(new PasswordHasherOptions { IterationCount = 10_000 }))
+            .HashPassword(new object(), Password);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<PaymentOrchestratorDbContext>().Set<PanelUser>()
+                .Where(user => user.Email == email)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.PasswordHash, olderHash), CancellationToken);
+        }
+
+        (await TokenAsync(factory, email, Password)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var storedHash = await PasswordHashAsync(email);
+        storedHash.ShouldNotBe(olderHash);
+        new PanelPasswordHasher().Verify(storedHash, Password).ShouldBe(PasswordCheck.Succeeded);
+        (await TokenAsync(factory, email, Password)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task A_token_ends_after_an_hour()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero));
@@ -137,6 +166,15 @@ public class AccountTests(ApiFactory factory)
     }
 
     private static string NewEmail() => $"user-{Guid.NewGuid():N}@example.com";
+
+    private async Task<string> PasswordHashAsync(string email)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<PaymentOrchestratorDbContext>().Set<PanelUser>()
+            .Where(user => user.Email == email)
+            .Select(user => user.PasswordHash)
+            .SingleAsync(CancellationToken);
+    }
 
     private static Task<HttpResponseMessage> SignUpAsync(
         WebApplicationFactory<Program> api, string merchantName, string email, string password = Password) =>

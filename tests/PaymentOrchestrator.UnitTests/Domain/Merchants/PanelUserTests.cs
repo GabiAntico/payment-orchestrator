@@ -57,5 +57,7 @@ public class PanelUserTests
         user.UpgradePasswordHash("AQAAAAIAAYagAAAAEStrongerHashForTests");
 
         user.PasswordHash.ShouldBe("AQAAAAIAAYagAAAAEStrongerHashForTests");
+        Should.Throw<ArgumentException>(() => user.UpgradePasswordHash(" "));
+        user.PasswordHash.ShouldBe("AQAAAAIAAYagAAAAEStrongerHashForTests");
     }
 }
