@@ -61,7 +61,7 @@ else
     private HttpContext HttpContext { get; set; } = default!;
 
     [SupplyParameterFromForm]
-    private SignUpInput? Input { get; set; }
+    private SignUpInput Input { get; set; } = default!;
 
     protected override void OnInitialized() => Input ??= new();
 
