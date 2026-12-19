@@ -47,7 +47,7 @@ internal static partial class PanelPages
     {
         var page = await browser.GetAsync(path, CancellationToken);
         page.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var form = HiddenFields(await page.Content.ReadAsStringAsync(CancellationToken));
+        var form = FormFields(await page.Content.ReadAsStringAsync(CancellationToken));
         foreach (var (name, value) in fields)
         {
             form[name] = value;
@@ -123,7 +123,8 @@ internal static partial class PanelPages
 
     public static CacheControlHeaderValue? CacheControl(this HttpResponseMessage response) => response.Headers.CacheControl;
 
-    private static Dictionary<string, string> HiddenFields(string html)
+    /// <summary>The hidden fields of the page's forms (form name, antiforgery token, idempotency key), as a browser would send them.</summary>
+    public static Dictionary<string, string> FormFields(string html)
     {
         var fields = new Dictionary<string, string>();
         foreach (Match input in Input().Matches(html))

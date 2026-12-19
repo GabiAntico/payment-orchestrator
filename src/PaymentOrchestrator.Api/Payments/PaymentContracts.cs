@@ -23,6 +23,7 @@ public sealed class CreatePaymentRequestValidator : AbstractValidator<CreatePaym
 /// <param name="StatusReason">Why the payment is Declined, Failed or Unknown.</param>
 /// <param name="Processor">The processor of the latest attempt, which authorized the payment; null when none accepted it.</param>
 /// <param name="Attempts">Every call to a processor to authorize the payment, in order (failover).</param>
+/// <param name="Refunds">Every refund of the payment, oldest first.</param>
 public sealed record PaymentResponse(
     Guid Id,
     long Amount,
@@ -37,7 +38,8 @@ public sealed record PaymentResponse(
     DateTimeOffset? AuthorizedAt,
     DateTimeOffset? AuthorizationExpiresAt,
     DateTimeOffset? CapturedAt,
-    IReadOnlyList<PaymentAttemptResponse> Attempts)
+    IReadOnlyList<PaymentAttemptResponse> Attempts,
+    IReadOnlyList<PaymentRefundResponse> Refunds)
 {
     public static PaymentResponse From(Payment payment) =>
         new(
@@ -54,7 +56,8 @@ public sealed record PaymentResponse(
             payment.AuthorizedAt,
             payment.AuthorizationExpiresAt,
             payment.CapturedAt,
-            [.. payment.Attempts.Select(PaymentAttemptResponse.From)]);
+            [.. payment.Attempts.Select(PaymentAttemptResponse.From)],
+            [.. payment.Refunds.OrderBy(refund => refund.CreatedAt).ThenBy(refund => refund.Id).Select(PaymentRefundResponse.From)]);
 }
 
 /// <param name="Amount">In minor units: 300 is 3.00. At most what is left to refund.</param>
@@ -150,3 +153,14 @@ public sealed record PaymentSummaryResponse(
 /// <param name="Items">Newest first.</param>
 /// <param name="NextAfter">Pass it as <c>after</c> for the next page; null on the last page.</param>
 public sealed record PaymentPage(IReadOnlyList<PaymentSummaryResponse> Items, Guid? NextAfter);
+
+/// <summary>A refund, as the payment's detail lists it.</summary>
+/// <param name="Amount">In minor units, in the payment's currency.</param>
+public sealed record PaymentRefundResponse(Guid Id, long Amount, Currency Currency, DateTimeOffset CreatedAt)
+{
+    public static PaymentRefundResponse From(PaymentRefund refund)
+    {
+        ArgumentNullException.ThrowIfNull(refund);
+        return new(refund.Id, refund.Amount.Amount, refund.Amount.Currency, refund.CreatedAt);
+    }
+}

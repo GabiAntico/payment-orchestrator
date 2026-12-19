@@ -15,7 +15,7 @@ cp .env.example .env          # then set MSSQL_SA_PASSWORD
 docker compose up --build
 ```
 
-- Merchant panel (sign up, sign in, see your payments): http://localhost:8081
+- Merchant panel (sign up, sign in, see your payments and refund them): http://localhost:8081
 - API reference (try the endpoints from the browser): http://localhost:8080/scalar
 - Health: http://localhost:8080/health (liveness) and http://localhost:8080/health/ready (readiness: the database answers)
 
@@ -39,7 +39,7 @@ docker compose up --build
 14. Call `GET /api/v1/webhook-events?status=Failed` to see the deliveries that ran out of attempts, and `POST /api/v1/webhook-events/{eventId}/redeliver` to send one again once the receiver is back.
 15. Open `http://localhost:8080/simulator/alpha/settlements/<today, yyyy-MM-dd>`: the settlement file of the processor `alpha`, with today's captures and refunds and their fees (Development only). Payments made with `tok_settlement_amount_mismatch` or `tok_settlement_fee_mismatch` and captured show a wrong amount or fee there; one made with `tok_settlement_missing` and captured is missing.
 16. The next day, an hour after midnight UTC, the reconciliation job compares that file with the orchestrator's records and saves the run and its discrepancies (tables `ReconciliationRuns` and `ReconciliationDiscrepancies`).
-17. Call `GET /api/v1/reconciliation/discrepancies` to see what it found about your payments (`?kind=StatusMismatch` for the payments the processor captured although the orchestrator voided them).
+. Open the panel at `http://localhost:8081` and sign up: it shows your API key once. Set it in Scalar (step 2) and create payments with any token of step 4, then capture one (step 5): the panel lists them, and each one opens its attempts, refunds and events. Refund the captured one from there with an amount such as `2.50`; sending the same form twice refunds once.
 
 ## License
 

@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 
 namespace PaymentOrchestrator.Web.Api;
 
@@ -12,6 +13,8 @@ namespace PaymentOrchestrator.Web.Api;
 /// </summary>
 public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logger)
 {
+    public const string IdempotencyKeyHeader = "Idempotency-Key";
+
     public Task<ApiResult<SignedUp>> SignUpAsync(SignUpRequest request, CancellationToken cancellationToken) =>
         SendAsync<SignedUp>(() => new HttpRequestMessage(HttpMethod.Post, "api/v1/auth/sign-up") { Content = JsonContent.Create(request) }, cancellationToken);
 
@@ -45,12 +48,32 @@ public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logg
         }
 
         return SendAsync<PaymentPage>(
-            () => new HttpRequestMessage(HttpMethod.Get, uri.ToString())
-            {
-                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", accessToken) },
-            },
+            () => Authorized(HttpMethod.Get, uri.ToString(), accessToken),
             cancellationToken);
     }
+
+    public Task<ApiResult<PaymentDetail>> GetPaymentAsync(string accessToken, Guid paymentId, CancellationToken cancellationToken) =>
+        SendAsync<PaymentDetail>(() => Authorized(HttpMethod.Get, $"api/v1/payments/{paymentId}", accessToken), cancellationToken);
+
+    /// <summary>The payment's status changes, oldest first.</summary>
+    public Task<ApiResult<List<PaymentEvent>>> GetEventsAsync(string accessToken, Guid paymentId, CancellationToken cancellationToken) =>
+        SendAsync<List<PaymentEvent>>(() => Authorized(HttpMethod.Get, $"api/v1/payments/{paymentId}/events", accessToken), cancellationToken);
+
+    /// <summary>
+    /// Refunds part of a captured payment. The same <paramref name="idempotencyKey"/> for the same refund never
+    /// refunds twice (D-021): the panel sends the key its form was made with (D-040).
+    /// </summary>
+    public Task<ApiResult<Refund>> RefundAsync(
+        string accessToken, Guid paymentId, RefundRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
+        SendAsync<Refund>(
+            () =>
+            {
+                var message = Authorized(HttpMethod.Post, $"api/v1/payments/{paymentId}/refunds", accessToken);
+                message.Content = JsonContent.Create(request);
+                message.Headers.Add(IdempotencyKeyHeader, idempotencyKey);
+                return message;
+            },
+            cancellationToken);
 
     private async Task<ApiResult<T>> SendAsync<T>(Func<HttpRequestMessage> createRequest, CancellationToken cancellationToken)
         where T : class
@@ -65,14 +88,20 @@ public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logg
                 return value is null ? Unavailable<T>(request, "an empty body") : ApiResult<T>.Success(value);
             }
 
-            return response.StatusCode switch
+            ApiError? error = response.StatusCode switch
             {
-                HttpStatusCode.BadRequest => ApiResult<T>.Failure(ApiError.Invalid),
-                HttpStatusCode.Unauthorized => ApiResult<T>.Failure(ApiError.Unauthorized),
-                HttpStatusCode.Conflict => ApiResult<T>.Failure(ApiError.EmailTaken),
-                HttpStatusCode.TooManyRequests => ApiResult<T>.Failure(ApiError.TooManyRequests),
-                _ => Unavailable<T>(request, $"status {(int)response.StatusCode}"),
+                HttpStatusCode.BadRequest => ApiError.Invalid,
+                HttpStatusCode.Unauthorized => ApiError.Unauthorized,
+                HttpStatusCode.NotFound => ApiError.NotFound,
+                HttpStatusCode.Conflict => ApiError.Conflict,
+                HttpStatusCode.UnprocessableEntity => ApiError.Unprocessable,
+                HttpStatusCode.TooManyRequests => ApiError.TooManyRequests,
+                HttpStatusCode.ServiceUnavailable => ApiError.Unavailable,
+                _ => null,
             };
+            return error is { } known
+                ? ApiResult<T>.Failure(known, await ProblemCodeAsync(response, cancellationToken))
+                : Unavailable<T>(request, $"status {(int)response.StatusCode}");
         }
         catch (HttpRequestException exception)
         {
@@ -87,6 +116,28 @@ public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logg
         }
     }
 
+    private static HttpRequestMessage Authorized(HttpMethod method, string uri, string accessToken) =>
+        new(method, uri) { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", accessToken) } };
+
+    // The problem's stable code (D-020), if the body is a problem that has one.
+    private static async Task<string?> ProblemCodeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.Content.Headers.ContentType?.MediaType is not ("application/problem+json" or "application/json"))
+        {
+            return null;
+        }
+
+        try
+        {
+            var problem = await response.Content.ReadFromJsonAsync<ProblemCode>(cancellationToken);
+            return problem?.Code;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private ApiResult<T> Unavailable<T>(HttpRequestMessage request, string what)
         where T : class
     {
@@ -94,3 +145,5 @@ public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logg
         return ApiResult<T>.Failure(ApiError.Unavailable);
     }
 }
+
+internal sealed record ProblemCode(string? Code);

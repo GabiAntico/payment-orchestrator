@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Components;
 using PaymentOrchestrator.Web.Api;
 
 namespace PaymentOrchestrator.Web.Session;
@@ -37,4 +38,15 @@ public static class PanelSession
     public static Task<string?> AccessTokenAsync(HttpContext context) => context.GetTokenAsync(Scheme, AccessTokenName);
 
     public static Task SignOutAsync(HttpContext context) => context.SignOutAsync(Scheme);
+
+    /// <summary>
+    /// For a token the API no longer accepts (expired, or a new signing key): signs the person out and sends them
+    /// to sign in, and back to this page afterwards.
+    /// </summary>
+    public static async Task SignInAgainAsync(HttpContext context, NavigationManager navigation)
+    {
+        ArgumentNullException.ThrowIfNull(navigation);
+        await SignOutAsync(context);
+        navigation.NavigateTo($"/sign-in?returnUrl={Uri.EscapeDataString("/" + navigation.ToBaseRelativePath(navigation.Uri))}");
+    }
 }

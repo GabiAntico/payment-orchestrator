@@ -39,6 +39,10 @@ public class RefundTests(ApiFactory factory)
         var refunded = await client.GetPaymentAsync(payment.Id);
         refunded.Status.ShouldBe(PaymentStatus.Refunded);
         refunded.RefundedAmount.ShouldBe(1050);
+
+        // The payment lists its refunds, oldest first.
+        refunded.Refunds.Select(refund => (refund.Id, refund.Amount, refund.Currency)).ShouldBe(
+            [(partial.Id, 300L, Currency.USD), (rest.Id, 750L, Currency.USD)]);
     }
 
     [Fact]

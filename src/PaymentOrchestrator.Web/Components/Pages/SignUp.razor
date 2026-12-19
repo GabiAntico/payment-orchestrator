@@ -78,7 +78,7 @@ else
         var result = await Api.SignUpAsync(new SignUpRequest(input.MerchantName, input.Email, password), HttpContext.RequestAborted);
         if (result.Value is null)
         {
-            error = Display.Error(result.Error);
+            error = Display.Error(result);
             return;
         }
 

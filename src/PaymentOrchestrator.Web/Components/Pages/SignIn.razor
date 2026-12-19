@@ -51,7 +51,7 @@
         var result = await Api.SignInAsync(new TokenRequest(input.Email, input.Password), HttpContext.RequestAborted);
         if (result.Value is not { } token)
         {
-            error = Display.Error(result.Error);
+            error = Display.Error(result);
             // Never send the password back in the page.
             input.Password = string.Empty;
             return;
