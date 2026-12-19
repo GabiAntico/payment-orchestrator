@@ -1,0 +1,72 @@
+@page "/sign-in"
+@inject PanelApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Payment Orchestrator</PageTitle>
+
+<h1>Sign in</h1>
+
+@if (error is not null)
+{
+    <p class="error" role="alert">@error</p>
+}
+
+<EditForm Model="Input" FormName="sign-in" OnValidSubmit="SignInAsync" OnInvalidSubmit="ClearPassword" method="post" class="card">
+    <DataAnnotationsValidator />
+    <label>
+        Email
+        <InputText @bind-Value="Input.Email" type="email" autocomplete="username" />
+    </label>
+    <ValidationMessage For="() => Input.Email" />
+    <label>
+        Password
+        <InputText @bind-Value="Input.Password" type="password" autocomplete="current-password" />
+    </label>
+    <ValidationMessage For="() => Input.Password" />
+    <button type="submit">Sign in</button>
+</EditForm>
+
+<p>No account yet? <a href="sign-up">Sign up</a>.</p>
+
+@code {
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private SignInInput? Input { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    protected override void OnInitialized() => Input ??= new();
+
+    // Never send the password back in the page.
+    private void ClearPassword() => Input!.Password = string.Empty;
+
+    private async Task SignInAsync()
+    {
+        var input = Input!;
+        var result = await Api.SignInAsync(new TokenRequest(input.Email, input.Password), HttpContext.RequestAborted);
+        if (result.Value is not { } token)
+        {
+            error = Display.Error(result.Error);
+            // Never send the password back in the page.
+            input.Password = string.Empty;
+            return;
+        }
+
+        await PanelSession.SignInAsync(HttpContext, token);
+        Navigation.NavigateTo(ReturnUrls.LocalOr(ReturnUrl, "/payments"));
+    }
+
+    private sealed class SignInInput
+    {
+        [Required, EmailAddress, StringLength(254)]
+        public string Email { get; set; } = string.Empty;
+
+        [Required, StringLength(128)]
+        public string Password { get; set; } = string.Empty;
+    }
+}

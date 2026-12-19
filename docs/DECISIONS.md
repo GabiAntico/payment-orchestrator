@@ -590,3 +590,26 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **The whole payment in each item:** every page would load the attempts of every payment, for columns a list does not show.
   - **Offset paging:** a page moves when new payments arrive, and deep pages scan every row before them (D-036).
 - **Follow-ups:** a search by amount or by the merchant's own order id.
+
+## D-039 — The merchant panel: Blazor, static server rendering, a client of the API
+
+- **Status:** Accepted · 2026-12-19
+- **Decision:**
+  - **A project of its own, `PaymentOrchestrator.Web`**, deployed apart from the API. It references none of the API's projects: it calls the API over HTTP with a typed `HttpClient`, like any merchant's system, and keeps its own copy of the few contracts it reads. An architecture test checks it.
+  - **Static server rendering** (Blazor's default render mode): every page is HTML made on the server, forms are plain posts with an antiforgery token, filters are a `GET` form in the URL. No interactive render mode for now: no WebSocket circuit per open tab, nothing to reconnect, and the pages work without JavaScript. Interactivity can be added per component when a page needs it.
+  - **Sessions:** signing in calls `POST /api/v1/auth/token` (D-037) and keeps the access token in the panel's cookie, encrypted with ASP.NET Core Data Protection, `HttpOnly`, `SameSite=Lax`, `Secure` outside Development.
+    - The token never reaches the browser's scripts, so a script injected into a page cannot read it.
+    - The cookie expires with the token (1 hour, no sliding). If the API refuses the token earlier (for example, a new signing key), the panel signs the person out and sends them to sign in, back to the same page afterwards.
+    - After signing in, the panel goes back only to one of its own paths: a `returnUrl` to another site is ignored (open redirect).
+    - Signing out is a post with the antiforgery token, so another site cannot sign a person out.
+  - **Sign-up** shows the merchant's API key once, on the page that answers the form, with no redirect that could lose it. The panel never sends a password back in a page. Every page is sent with `Cache-Control: no-store`, `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff`.
+  - **No retries** on the panel's calls: sign-up is not idempotent, and a person can submit again. A call times out after 10 seconds and the page says the service is unavailable.
+  - Docker Compose runs it at `http://localhost:8081`, calling the API inside the Compose network (`PanelApi:BaseUrl`).
+- **Reason:** the panel is what a merchant's staff uses every day; making it a client of the public API keeps one source of rules and proves the API is enough to build on.
+- **Rejected alternatives:**
+  - **Interactive Server for every page:** a live circuit per tab, held in the server's memory, for pages that are forms and tables.
+  - **Blazor WebAssembly:** the token would live in the browser, readable by scripts, and every page would download the runtime first.
+  - **Referencing the Application layer directly:** faster to write, but the panel would bypass the API's validation, scoping and rate limits, and could not be deployed apart.
+- **Follow-ups:**
+  - The API sees every panel call as coming from the panel's address: the per-IP limit on sign-in counts all people together. Forward the person's address (`X-Forwarded-For`), trusted by the API only from the panel.
+  - Data Protection keys live in the container: a restart signs everyone out, and two instances could not share sessions. Persist them when the panel runs more than one instance.

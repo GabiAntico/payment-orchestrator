@@ -218,6 +218,7 @@ A merchant sees the discrepancies about its own payments (D-036):
 - `GET /api/v1/merchants/me` returns the merchant the key belongs to, never the key.
 - **Panel users** (D-037): `POST /api/v1/auth/sign-up` with `merchantName`, `email` and `password` (12 to 128 characters) registers a merchant together with its first panel user, and returns the API key once, as above. One account per email, however it is typed; a second one gets `409` (`account.email_taken`).
 - `POST /api/v1/auth/token` with the email and password returns an **access token** (a JWT, valid for 1 hour, no refresh tokens). Every other call accepts it as `Authorization: Bearer {token}`, instead of the API key: both act as the same merchant. A wrong email or password gets the same `401` (`auth.invalid_credentials`), so the answer never tells whether an email has an account.
+- **The panel** (D-039), at `http://localhost:8081` in Docker Compose: a person signs up (and sees the API key once) or signs in with an email and a password, and sees the merchant's payments, newest first, filtered by status and days, a page at a time. The session lasts as long as the token: after an hour, the panel asks to sign in again.
 
 ## Multi-merchant
 
@@ -228,6 +229,7 @@ Every merchant sees only its own payments, rules, webhooks and reconciliation re
 - **No card data, ever.** Payments carry a test payment method token. A real system would need PCI DSS compliance to store or transmit card numbers; this project stays out of that scope on purpose.
 - **API keys** are random, high-entropy strings shown once; only their hash is stored (D-016).
 - **Panel passwords** are hashed with PBKDF2 (HMAC-SHA512, random salt, 100,000 iterations); the panel's tokens are JWTs signed with HMAC-SHA256 and a key from the environment (D-037).
+- **The panel** keeps the access token in an encrypted, HTTP-only cookie, never readable by the page's scripts; its forms carry an antiforgery token, and its pages are never cached or framed (D-039).
 - **Rate limiting** (D-017): 100 calls per minute per merchant, 10 anonymous calls per minute per client IP; beyond that, `429 Too Many Requests` with `Retry-After`.
 - **Secrets** come from environment variables or User Secrets, never from the repository.
 

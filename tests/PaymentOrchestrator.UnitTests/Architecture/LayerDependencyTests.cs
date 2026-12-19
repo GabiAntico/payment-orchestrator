@@ -48,6 +48,13 @@ public class LayerDependencyTests
         referencedLayers.ShouldBeSubsetOf(allowed);
     }
 
+    // The panel is a client of the API over HTTP, deployed on its own (D-039): none of the API's layers.
+    [Fact]
+    public void Panel_project_references_no_other_project()
+    {
+        LoadProject("PaymentOrchestrator.Web").Descendants("ProjectReference").ShouldBeEmpty();
+    }
+
     [Fact]
     public void Domain_project_has_no_package_or_framework_references()
     {

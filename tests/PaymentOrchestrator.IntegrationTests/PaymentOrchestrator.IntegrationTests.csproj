@@ -19,6 +19,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PaymentOrchestrator.Api\PaymentOrchestrator.Api.csproj" />
+    <!-- Aliased: the panel has a Program class of its own, like the API (D-039). -->
+    <ProjectReference Include="..\..\src\PaymentOrchestrator.Web\PaymentOrchestrator.Web.csproj" Aliases="web" />
   </ItemGroup>
 
 </Project>

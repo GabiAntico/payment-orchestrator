@@ -15,6 +15,7 @@ cp .env.example .env          # then set MSSQL_SA_PASSWORD
 docker compose up --build
 ```
 
+- Merchant panel (sign up, sign in, see your payments): http://localhost:8081
 - API reference (try the endpoints from the browser): http://localhost:8080/scalar
 - Health: http://localhost:8080/health (liveness) and http://localhost:8080/health/ready (readiness: the database answers)
 
