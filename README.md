@@ -36,6 +36,7 @@ docker compose up --build
 12. Call `PUT /api/v1/webhook-endpoint` with `{ "url": "https://example.com/hooks" }`: the answer has the endpoint's `secret`, shown only this once. A URL like `https://169.254.169.254/` is refused with `webhook.invalid_url` outside Development.
 13. Point the endpoint to a receiver of your own (in Development, `http://host.docker.internal:<port>/` works from Docker Compose) and create a payment: within a few seconds it receives a `POST` with the `webhook-id`, `webhook-timestamp` and `webhook-signature` headers. If the receiver is down, the API logs a warning for each failed attempt and retries on the schedule in PRODUCT.
 14. Call `GET /api/v1/webhook-events?status=Failed` to see the deliveries that ran out of attempts, and `POST /api/v1/webhook-events/{eventId}/redeliver` to send one again once the receiver is back.
+15. Open `http://localhost:8080/simulator/alpha/settlements/<today, yyyy-MM-dd>`: the settlement file of the processor `alpha`, with today's captures and refunds and their fees (Development only).
 
 ## License
 

@@ -462,3 +462,20 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Files per processor:** they would need their own locking and would not survive a container being replaced.
   - **A second database:** more realistic, but one more thing to run for the demo, and the separation already holds through the separate transactions and the lack of foreign keys.
 - **Known difference from a real processor:** the simulator accepts both a capture and a void of the same authorization (D-020). That is kept on purpose, so reconciliation can show the race (plan PR 12c).
+
+## D-033 — Settlement files: CSV made from the simulators' records
+
+- **Status:** Accepted · 2026-12-19
+- **Decision:**
+  - Each simulated processor's **settlement file for a day** (UTC) lists every capture and refund it did that day, from its own records (D-032), oldest first.
+    - The format (`SettlementFile`, in Application) is CSV: a fixed header, then `reference,authorization_id,type,amount,currency,fee,settled_at`.
+    - Amounts and fees are in minor units, always positive. The currency is its ISO letters. Times are UTC with 7 decimals.
+    - A capture's fee is the processor's rate (`ProcessorProfile.Fee`); a refund's is 0.
+  - **Strict parsing:** a wrong header, field count, number, type, currency or timestamp is a `FormatException` that names the line, never a skipped line. A reconciliation that silently drops lines would report payments as missing that are not.
+  - `ISettlementFiles` is where files come from. Here it is the simulators; a real deployment would download them from each processor (SFTP, an API).
+  - **A demo endpoint:** `GET /simulator/{processor}/settlements/{yyyy-MM-dd}`, mapped only in Development, anonymous and outside the API documentation. It shows every merchant's operations, so it never exists elsewhere.
+- **Reason:** reconciliation needs the processors' account of the day, in the shape processors really send it: a daily batch file, not an API call per payment.
+- **Rejected alternatives:**
+  - **JSON lines:** just as easy to read in code, but processors send CSV or fixed-width files. CSV also opens in a spreadsheet during the demo.
+  - **Net amounts (amount minus fee) in one column:** real files often do this. Separate columns make a fee mismatch visible on its own.
+  - **Writing the files to disk on a schedule:** one more moving part to clean up. The file of a past day never changes, so it is made when it is asked for.
