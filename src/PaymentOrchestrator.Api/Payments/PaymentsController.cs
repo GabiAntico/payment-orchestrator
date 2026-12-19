@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using PaymentOrchestrator.Api.Authentication;
 using PaymentOrchestrator.Application.Payments;
@@ -19,6 +20,7 @@ public sealed class PaymentsController(PaymentService payments) : ControllerBase
     public const string KeyInUseCode = "idempotency.key_in_use";
     public const string KeyReusedCode = "idempotency.key_reused";
     public const string ProcessorUnavailableCode = "processor_unavailable";
+    public const int MaxPageSize = 100;
 
     /// <summary>Creates a payment and authorizes it with a processor.</summary>
     /// <remarks>
@@ -65,6 +67,39 @@ public sealed class PaymentsController(PaymentService payments) : ControllerBase
             default:
                 throw new InvalidOperationException($"Unexpected result '{result.Status}'.");
         }
+    }
+
+    /// <summary>The merchant's payments, newest first.</summary>
+    /// <remarks>
+    /// Each item is the payment without its attempts; read one payment for those. Filter by <c>status</c>,
+    /// <c>processor</c>, and days of creation <c>from</c> and <c>to</c> (UTC, inclusive, <c>yyyy-MM-dd</c>). Page
+    /// with <c>after</c>: the <c>nextAfter</c> of the previous page.
+    /// </remarks>
+    [HttpGet]
+    [ProducesResponseType<PaymentPage>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
+    public async Task<ActionResult<PaymentPage>> List(
+        [FromQuery] PaymentStatus? status,
+        [FromQuery, StringLength(Payment.MaxProcessorLength)] string? processor,
+        [FromQuery] DateOnly? from,
+        [FromQuery] DateOnly? to,
+        [FromQuery] Guid? after,
+        [FromQuery, Range(1, MaxPageSize)] int limit = 20,
+        CancellationToken cancellationToken = default)
+    {
+        if (from > to)
+        {
+            ModelState.AddModelError(nameof(to), "The last day cannot be before the first one.");
+            return ValidationProblem(ModelState);
+        }
+
+        // One more than asked: if it comes, there is a next page.
+        var found = await payments.ListAsync(
+            User.GetMerchantId(), new PaymentFilter(status, processor, from, to), after, limit + 1, cancellationToken);
+        var items = found.Take(limit).Select(PaymentSummaryResponse.From).ToList();
+
+        return new PaymentPage(items, found.Count > limit ? items[^1].Id : null);
     }
 
     /// <summary>One of the merchant's payments.</summary>

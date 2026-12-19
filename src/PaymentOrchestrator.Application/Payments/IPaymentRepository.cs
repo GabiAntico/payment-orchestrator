@@ -15,6 +15,14 @@ public interface IPaymentRepository
     /// </summary>
     Task<IReadOnlyList<PaymentEvent>?> FindEventsAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The merchant's payments that match the filter, newest first (creation time, then id). Pass the id of the
+    /// last one read as <paramref name="after"/> to read the next page; an id that is not one of the merchant's
+    /// payments gives an empty page.
+    /// </summary>
+    Task<IReadOnlyList<PaymentSummary>> ListAsync(
+        Guid merchantId, PaymentFilter filter, Guid? after, int limit, CancellationToken cancellationToken);
+
     /// <summary>Like <see cref="FindAsync"/>, but tracked: changes to it are saved by the unit of work.</summary>
     Task<Payment?> FindForUpdateAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken);
 

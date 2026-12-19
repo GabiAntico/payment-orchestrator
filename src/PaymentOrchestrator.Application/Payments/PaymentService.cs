@@ -242,6 +242,15 @@ public sealed class PaymentService(
     public Task<Payment?> FindAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
         payments.FindAsync(merchantId, paymentId, cancellationToken);
 
+    /// <summary>The merchant's payments that match the filter, newest first; a page of at most <paramref name="limit"/>.</summary>
+    public Task<IReadOnlyList<PaymentSummary>> ListAsync(
+        Guid merchantId, PaymentFilter filter, Guid? after, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        return payments.ListAsync(merchantId, filter, after, limit, cancellationToken);
+    }
+
     /// <summary>The status changes of the merchant's payment, oldest first; null if it does not exist or belongs to another merchant.</summary>
     public Task<IReadOnlyList<PaymentEvent>?> FindEventsAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
         payments.FindEventsAsync(merchantId, paymentId, cancellationToken);
