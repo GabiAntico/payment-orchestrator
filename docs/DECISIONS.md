@@ -613,3 +613,25 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Follow-ups:**
   - The API sees every panel call as coming from the panel's address: the per-IP limit on sign-in counts all people together. Forward the person's address (`X-Forwarded-For`), trusted by the API only from the panel.
   - Data Protection keys live in the container: a restart signs everyone out, and two instances could not share sessions. Persist them when the panel runs more than one instance.
+
+## D-040 — Payment detail and refunds in the panel
+
+- **Status:** Accepted · 2026-12-19
+- **Decision:**
+  - **`/payments/{id}`** in the panel (D-039) shows one payment: its fields, attempts (failover), refunds and status changes (events). The list links each payment to it. Another merchant's payment, or an unknown id, is a `404` page.
+  - **`GET /api/v1/payments/{id}` lists the payment's refunds** (`refunds`, oldest first: id, amount, currency, time). An additive change: clients that do not read it are not affected. The payment already loads its refunds to know what is left to refund.
+  - **Refund form**, only for a Captured or PartiallyRefunded payment: the person types an amount such as `2.50`; the panel turns it into minor units (`250`), and refuses anything that is not positive with at most two decimals and a point, instead of rounding it.
+  - **The idempotency key is made with the form**, a new UUID in a hidden field, and sent with it as `Idempotency-Key` (D-021):
+    - the same form sent twice (a double click, a retry after a lost answer) refunds once: the API returns the first refund again;
+    - after a refund the panel redirects to the page with `?refunded={refundId}` (post/redirect/get), so a reload shows the result and sends nothing;
+    - the API saves the key only with a refund, so when it refuses one (more than what is left, wrong state) nothing is left behind, and the person can correct the amount and send the same form again;
+    - when the refund may have happened anyway (no answer, a processor that did not confirm, the key in use), the amount becomes read-only and the key stays: trying again is the same request, same key and same amount, so the processor refunds once. Leaving the page instead and starting over is a new refund; if the first one did happen at the processor, reconciliation reports it (D-034).
+    - when the key already made a refund with another amount (the form sent again after a refund whose answer was lost), the API refuses it (`idempotency.key_reused`): the page says a refund was made, lists it, and gives the form a new key, since another amount is another refund.
+  - Messages come from the problem's stable `code` (D-020), not from its text.
+- **Reason:** refunds move money back to a customer; a panel that refunds twice because a person clicked twice would be worse than no panel.
+- **Rejected alternatives:**
+  - **A key made when the form is posted:** every post would be a new refund, double clicks included.
+  - **A new key after every failed try:** useless after a refusal, which saves nothing, and wrong after an unconfirmed refund, which may have happened.
+  - **Disabling the button with JavaScript:** it helps, but does not cover a retry after a lost answer, and the pages work without JavaScript (D-039).
+  - **A separate refunds list endpoint:** one more call for every detail page, for a list the payment already has.
+- **Follow-ups:** capture and void from the panel; refunds in other currencies' minor units, if one with other than two decimals is ever supported.

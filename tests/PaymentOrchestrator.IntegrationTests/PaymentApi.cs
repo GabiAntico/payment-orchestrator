@@ -75,12 +75,15 @@ internal static class PaymentApi
         [.. (await (await client.GetAsync($"/api/v1/payments/{id}/events", CancellationToken)).ReadAsync<List<PaymentEventPayload>>())
             .Select(paymentEvent => paymentEvent.Type)];
 
-    /// <summary>The same payment, attempts included: records compare their lists by reference.</summary>
+    /// <summary>The same payment, attempts and refunds included: records compare their lists by reference.</summary>
     public static void ShouldBeSamePaymentAs(this PaymentResponse actual, PaymentResponse expected)
     {
-        var noAttempts = Array.Empty<PaymentAttemptResponse>();
-        (actual with { Attempts = noAttempts }).ShouldBe(expected with { Attempts = noAttempts });
+        ArgumentNullException.ThrowIfNull(actual);
+        ArgumentNullException.ThrowIfNull(expected);
+        var withoutLists = (PaymentResponse payment) => payment with { Attempts = [], Refunds = [] };
+        withoutLists(actual).ShouldBe(withoutLists(expected));
         actual.Attempts.ShouldBe(expected.Attempts);
+        actual.Refunds.ShouldBe(expected.Refunds);
     }
 
     public static async Task<T> ReadAsync<T>(this HttpResponseMessage response) =>

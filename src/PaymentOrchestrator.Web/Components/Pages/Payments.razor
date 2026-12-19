@@ -70,7 +70,7 @@ else if (page is not null)
                     </td>
                     <td class="amount">@(payment.RefundedAmount > 0 ? Display.Money(payment.RefundedAmount, payment.Currency) : "")</td>
                     <td>@payment.Processor</td>
-                    <td><code>@payment.Id</code></td>
+                    <td><a href="payments/@payment.Id"><code>@payment.Id</code></a></td>
                 </tr>
             }
         </tbody>
@@ -131,14 +131,12 @@ else if (page is not null)
             : await Api.ListPaymentsAsync(accessToken, query, Options.Value.PageSize, HttpContext.RequestAborted);
         if (result.Error is ApiError.Unauthorized)
         {
-            // The token expired, or the API no longer accepts it: sign in again, and come back here.
-            await PanelSession.SignOutAsync(HttpContext);
-            Navigation.NavigateTo($"/sign-in?returnUrl={Uri.EscapeDataString("/" + Navigation.ToBaseRelativePath(Navigation.Uri))}");
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
             return;
         }
 
         page = result.Value;
-        error = page is null ? Display.Error(result.Error) : null;
+        error = page is null ? Display.Error(result) : null;
     }
 
     // Null if a filter cannot be read. Empty fields, as the filter form sends them, filter nothing.

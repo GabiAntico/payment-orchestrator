@@ -24,16 +24,51 @@ public sealed record PaymentSummary(
 
 public sealed record PaymentPage(IReadOnlyList<PaymentSummary> Items, Guid? NextAfter);
 
+public sealed record PaymentDetail(
+    Guid Id,
+    long Amount,
+    string Currency,
+    string Status,
+    string? StatusReason,
+    string? Processor,
+    string PaymentMethodToken,
+    long RefundedAmount,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? AuthorizedAt,
+    DateTimeOffset? AuthorizationExpiresAt,
+    DateTimeOffset? CapturedAt,
+    IReadOnlyList<PaymentAttempt> Attempts,
+    IReadOnlyList<PaymentRefund> Refunds)
+{
+    /// <summary>Only a captured payment, with something left, can be refunded.</summary>
+    public bool IsRefundable => Status is "Captured" or "PartiallyRefunded";
+
+    public long LeftToRefund => Amount - RefundedAmount;
+}
+
+public sealed record PaymentAttempt(int Number, string Processor, string? Outcome, string? Reason, DateTimeOffset StartedAt, long? DurationMs);
+
+public sealed record PaymentRefund(Guid Id, long Amount, string Currency, DateTimeOffset CreatedAt);
+
+public sealed record PaymentEvent(Guid Id, string Type, int Number, DateTimeOffset OccurredAt);
+
+public sealed record RefundRequest(long Amount, string Currency);
+
+public sealed record Refund(Guid Id, long Amount, string Currency, string PaymentStatus, long PaymentRefundedAmount);
+
 /// <summary>Which payments to list; null filters nothing. Days are UTC, both included.</summary>
 public sealed record PaymentQuery(string? Status, DateOnly? From, DateOnly? To, Guid? After);
 
-/// <summary>The API's answer: the value, or why there is none.</summary>
-public sealed record ApiResult<T>(T? Value, ApiError? Error)
+/// <summary>
+/// The API's answer: the value, or why there is none, with the problem's <c>code</c> when the API sent one (for
+/// example <c>payment.refund_exceeds_captured_amount</c>).
+/// </summary>
+public sealed record ApiResult<T>(T? Value, ApiError? Error, string? Code = null)
     where T : class
 {
     public static ApiResult<T> Success(T value) => new(value, null);
 
-    public static ApiResult<T> Failure(ApiError error) => new(null, error);
+    public static ApiResult<T> Failure(ApiError error, string? code = null) => new(null, error, code);
 }
 
 public enum ApiError
@@ -44,12 +79,18 @@ public enum ApiError
     /// <summary>Wrong credentials, or an access token that expired or is no longer valid (401).</summary>
     Unauthorized,
 
-    /// <summary>The email already has an account (409).</summary>
-    EmailTaken,
+    /// <summary>Not one of the merchant's (404).</summary>
+    NotFound,
+
+    /// <summary>Refused because of the current state, such as an email that has an account (409).</summary>
+    Conflict,
+
+    /// <summary>A broken business rule, such as refunding more than what is left (422).</summary>
+    Unprocessable,
 
     /// <summary>Too many attempts (429).</summary>
     TooManyRequests,
 
-    /// <summary>The API did not answer, or answered with an error of its own.</summary>
+    /// <summary>The API did not answer, a processor did not confirm (503), or the API failed on its own.</summary>
     Unavailable,
 }
