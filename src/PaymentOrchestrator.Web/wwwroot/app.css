@@ -213,3 +213,60 @@ h2 {
 input[readonly] {
     background: var(--background);
 }
+
+.card.wide {
+    max-width: none;
+}
+
+button.secondary {
+    color: var(--accent);
+    background: var(--surface);
+}
+
+button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0;
+}
+
+/* The form's default button for Enter: out of sight and out of the tab order, but still pressed. */
+.default-action {
+    position: absolute;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+.rules .slots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.rules .actions {
+    white-space: nowrap;
+}
+
+.rules .actions button + button {
+    margin-left: 0.6rem;
+}
+
+.conflict {
+    margin-bottom: 1rem;
+    padding: 0.6rem 0.9rem;
+    border: 1px solid var(--danger);
+    border-radius: 0.375rem;
+}
+
+.circuit-open {
+    color: var(--danger);
+    font-weight: 600;
+}

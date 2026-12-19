@@ -22,7 +22,8 @@ internal sealed class MerchantRoutingConfiguration : IEntityTypeConfiguration<Me
         builder.Ignore(routing => routing.Rules);
         builder.ComplexCollection<List<RoutingRule>, RoutingRule>("rules", rules => rules.ToJson("Rules"));
 
-        // Two requests replacing the rules at once: one of them gets a conflict (D-020, D-024).
-        builder.Property<int>(PaymentOrchestratorDbContext.VersionProperty).IsConcurrencyToken();
+        // Two requests replacing the rules at once: one of them gets a conflict (D-020, D-024). Mapped to the
+        // class's property, not a shadow one, so clients can see the rules' revision (D-041).
+        builder.Property(routing => routing.Version).HasColumnName(PaymentOrchestratorDbContext.VersionProperty).IsConcurrencyToken();
     }
 }

@@ -5,6 +5,8 @@
     <nav>
         <AuthorizeView>
             <Authorized>
+                <a href="payments">Payments</a>
+                <a href="routing">Routing</a>
                 <span class="who">@context.User.Identity?.Name</span>
                 @* A post with the antiforgery token, never a link: another site cannot sign a person out. *@
                 <form method="post" action="sign-out">

@@ -34,6 +34,19 @@ public static class Display
         return true;
     }
 
+    /// <summary>Minor units as a form field holds them, the way <see cref="TryParseAmount"/> reads them back: 50000 is "500.00".</summary>
+    public static string AmountInput(long minorUnits) => (minorUnits / 100m).ToString("0.00", CultureInfo.InvariantCulture);
+
+    /// <summary>A processor's fee: "1.90 %", or "2.90 % + 250.00 ARS, 0.30 USD".</summary>
+    public static string Fee(Processor processor)
+    {
+        ArgumentNullException.ThrowIfNull(processor);
+        var percentage = string.Create(CultureInfo.InvariantCulture, $"{processor.FeeBasisPoints / 100m:0.00} %");
+        return processor.FixedFees.Count == 0
+            ? percentage
+            : percentage + " + " + string.Join(", ", processor.FixedFees.Select(fee => Money(fee.Amount, fee.Currency)));
+    }
+
     public static string Time(DateTimeOffset time) =>
         time.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
 
@@ -52,6 +65,12 @@ public static class Display
             (_, "idempotency.key_in_use") => "This refund is still being processed. Try again in a moment: the same refund will not happen twice.",
             (_, "idempotency.key_reused") => "This form already made a refund, listed below. Check it before refunding more: sending the form again makes a new refund.",
             (_, "processor_unavailable") => "The processor did not confirm the refund. Try again: the same refund will not happen twice.",
+            (_, "routing.invalid_processors") => "Each rule needs 1 to 5 different processors.",
+            (_, "routing.invalid_amount_range") => "The minimum must not be more than the maximum.",
+            (_, "routing.amount_range_needs_currency") => "An amount range needs a currency.",
+            (_, "routing.too_many_rules") => "At most 20 rules.",
+            (_, "routing.unknown_processor") => "One of the processors no longer exists. Reload the page.",
+            (_, "routing.processor_does_not_accept_currency") => "A processor does not accept its rule's currency.",
             (_, "concurrency_conflict") => "The payment changed at the same moment. Reload the page and try again.",
             (ApiError.Unauthorized, _) => "The email or the password is wrong.",
             (ApiError.TooManyRequests, _) => "Too many attempts. Wait a minute and try again.",
