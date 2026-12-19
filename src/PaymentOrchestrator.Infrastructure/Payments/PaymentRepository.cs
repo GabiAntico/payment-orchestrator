@@ -75,7 +75,8 @@ internal sealed class PaymentRepository(PaymentOrchestratorDbContext context) : 
             page = page.Where(payment => payment.CreatedAt >= start);
         }
 
-        if (filter.To is { } to)
+        // The last day DateOnly has needs no upper bound: there is no day after it.
+        if (filter.To is { } to && to != DateOnly.MaxValue)
         {
             var end = StartOf(to.AddDays(1));
             page = page.Where(payment => payment.CreatedAt < end);

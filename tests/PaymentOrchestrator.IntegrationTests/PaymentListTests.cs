@@ -87,6 +87,7 @@ public class PaymentListTests(ApiFactory factory)
         (await ListAsync(merchant, "?to=2037-02-10")).Items.ShouldHaveSingleItem().Id.ShouldBe(firstDay.Id);
         (await ListAsync(merchant, "?from=2037-02-11&to=2037-02-11")).Items.Count.ShouldBe(3);
         (await ListAsync(merchant, "?from=2037-02-12")).Items.ShouldBeEmpty();
+        (await ListAsync(merchant, "?from=0001-01-01&to=9999-12-31")).Items.Count.ShouldBe(4);
 
         (await ListAsync(merchant, $"?processor={firstDay.Processor}")).Items.Count.ShouldBe(4);
         (await ListAsync(merchant, "?processor=zulu")).Items.ShouldBeEmpty();
