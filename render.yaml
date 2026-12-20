@@ -24,10 +24,10 @@ services:
       # Behind Render's proxy: the client's address and scheme come from the forwarded headers (D-044).
       - key: ASPNETCORE_FORWARDEDHEADERS_ENABLED
         value: "true"
-      # Render sits behind a content delivery network: two proxies append to X-Forwarded-For, so the client is
-      # the second address from the end (D-044).
+      # Measured on the live demo: three proxies append to X-Forwarded-For (the content delivery network, then two
+      # of Render's), so the client is the third address from the end (D-044).
       - key: ForwardedHeaders__ForwardLimit
-        value: "2"
+        value: "3"
       - key: Database__Provider
         value: Postgres
       # The migrations run when the API starts, before it takes requests (D-015).
