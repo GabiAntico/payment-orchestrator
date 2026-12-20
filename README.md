@@ -4,6 +4,8 @@ A small payment orchestrator built with .NET 11, ASP.NET Core, EF Core and Blazo
 
 Merchants integrate one API. Each payment is routed among several (simulated) payment processors by cost and availability, fails over without ever charging twice, notifies the merchant through signed webhooks, and is reconciled against each processor's settlement file.
 
+> **Live demo:** the [merchant panel](https://payment-orchestrator-panel.onrender.com) and the [API reference](https://payment-orchestrator-api-lx5u.onrender.com/scalar). They run on free plans: after 15 minutes without visits the first page takes about a minute.
+
 > **Status:** work in progress. See [`docs/PRODUCT.md`](docs/PRODUCT.md) for the business rules and [`docs/DECISIONS.md`](docs/DECISIONS.md) for the design decisions.
 
 ## How it fits together
@@ -73,10 +75,11 @@ The public demo runs on Render's free plan, as two Docker web services described
 1. **Neon:** create a project with PostgreSQL 17 in AWS US East (N. Virginia), next to Render's Virginia region. In *Connect*, turn connection pooling off and build an Npgsql connection string from the parts shown: `Host=<host>;Database=<database>;Username=<user>;Password=<password>;SSL Mode=Require`.
 2. **Render:** *New* → *Blueprint*, connect this repository, branch `main`. Render reads `render.yaml` and asks for two values:
    - `ConnectionStrings__PaymentOrchestrator`: the connection string of step 1.
-   - `PanelApi__BaseUrl`: the API's address, `https://payment-orchestrator-api.onrender.com/`. If Render names the service differently, correct it later in the panel's *Environment*.
+   - `PanelApi__BaseUrl`: `https://example.invalid/` for now. The API's address does not exist yet, and guessing it is unsafe: when a name is taken Render adds a suffix, and the plain name may be someone else's service, which would then receive the panel's sign-ins.
 
    Render generates `PanelTokens__SigningKey` itself; nobody needs to see it.
-3. Wait for both deploys: the API runs the migrations when it starts. Then open the panel (`https://payment-orchestrator-panel.onrender.com`) and the API reference (`https://payment-orchestrator-api.onrender.com/scalar`).
+3. Wait for both deploys: the API runs the migrations when it starts. Copy the API's address from its page in Render (for example `https://payment-orchestrator-api-xxxx.onrender.com`) and check it is yours: `/health/ready` answers `Healthy` and `/scalar` shows this API. Then set it, with a trailing slash, as the panel's `PanelApi__BaseUrl` in its *Environment*.
+4. Open the panel at the address on its page in Render, and the API reference at the API's `/scalar`.
 
 On the free plan a service sleeps after 15 minutes without traffic, and the first request after that takes about a minute. The background jobs run only while the API is awake; reconciliation catches up on the days it missed. A restart signs people out of the panel (D-044).
 
