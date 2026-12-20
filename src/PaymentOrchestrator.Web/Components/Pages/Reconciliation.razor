@@ -1,0 +1,243 @@
+@page "/reconciliation"
+@attribute [Authorize]
+@using System.Globalization
+@using Microsoft.Extensions.Options
+@inject PanelApiClient Api
+@inject IOptions<PanelApiOptions> Options
+@inject NavigationManager Navigation
+
+<PageTitle>Reconciliation · Payment Orchestrator</PageTitle>
+
+<h1>Reconciliation</h1>
+<p class="hint">
+    About an hour after each day ends (UTC), every processor's settlement file of that day is compared with the
+    orchestrator's records. Here is what did not match, about your payments.
+</p>
+
+@* A GET form, as in the payments list: the filters live in the URL. *@
+<form method="get" class="filters">
+    <label>
+        Kind
+        <select name="kind">
+            <option value="">Any</option>
+            @foreach (var known in Display.DiscrepancyKinds)
+            {
+                <option value="@known.Kind" selected="@(known.Kind == query?.Kind)">@known.Name</option>
+            }
+        </select>
+    </label>
+    <label>
+        Processor
+        <select name="processor">
+            <option value="">Any</option>
+            @foreach (var name in processorNames)
+            {
+                <option value="@name" selected="@(name == query?.Processor)">@name</option>
+            }
+        </select>
+    </label>
+    <label>
+        From
+        <input type="date" name="from" value="@Display.Day(query?.From)" />
+    </label>
+    <label>
+        To
+        <input type="date" name="to" value="@Display.Day(query?.To)" />
+    </label>
+    <button type="submit">Filter</button>
+    <a href="reconciliation">Clear</a>
+</form>
+
+@if (error is not null)
+{
+    <p class="error" role="alert">@error</p>
+}
+else if (page is { Items.Count: 0 })
+{
+    <p class="empty">
+        @(IsFiltered
+            ? "Nothing matches these filters."
+            : "Nothing to fix: every settled capture and refund matched your records.")
+    </p>
+}
+else if (page is not null)
+{
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Settlement day</th>
+                <th scope="col">Processor</th>
+                <th scope="col">What</th>
+                <th scope="col">Operation</th>
+                <th scope="col" class="amount">Processor settled</th>
+                <th scope="col" class="amount">We recorded</th>
+                <th scope="col">Details</th>
+                <th scope="col">Payment</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var discrepancy in page.Items)
+            {
+                <tr data-discrepancy-id="@discrepancy.Id">
+                    <td>@Display.Day(discrepancy.Day)</td>
+                    <td><code>@discrepancy.Processor</code></td>
+                    <td><span class="kind kind-@discrepancy.Kind.ToLowerInvariant()">@Display.DiscrepancyKind(discrepancy.Kind)</span></td>
+                    <td>@discrepancy.Operation</td>
+                    <td class="amount">@Display.MoneyOrNone(discrepancy.ProcessorAmount, discrepancy.ProcessorCurrency)</td>
+                    <td class="amount">@Display.MoneyOrNone(discrepancy.OurAmount, discrepancy.OurCurrency)</td>
+                    <td>@Details(discrepancy)</td>
+                    <td><a href="payments/@discrepancy.PaymentId"><code>@discrepancy.PaymentId</code></a></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <nav class="pages">
+        @if (query?.After is not null)
+        {
+            <a href="@PageLink(null)">First page</a>
+        }
+        @if (page.NextAfter is { } nextAfter)
+        {
+            <a href="@PageLink(nextAfter)" rel="next">Next page</a>
+        }
+    </nav>
+}
+
+<h2>What each kind means</h2>
+<dl class="facts">
+    @foreach (var known in Display.DiscrepancyKinds)
+    {
+        <dt>@known.Name</dt>
+        <dd>@known.Meaning</dd>
+    }
+</dl>
+
+@code {
+    // The API's limit for a processor name.
+    private const int MaxProcessorLength = 20;
+
+    private DiscrepancyQuery? query;
+    private DiscrepancyPage? page;
+    private List<string> processorNames = [];
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "kind")]
+    private string? KindParameter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "processor")]
+    private string? ProcessorParameter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "from")]
+    private string? FromParameter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "to")]
+    private string? ToParameter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "after")]
+    private string? AfterParameter { get; set; }
+
+    private bool IsFiltered => query is { Kind: not null } or { Processor: not null } or { From: not null } or { To: not null };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var accessToken = await PanelSession.AccessTokenAsync(HttpContext);
+        if (accessToken is null)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        // The processors for the filter; without them the filter still works with the one in the URL.
+        var processors = await Api.GetProcessorsAsync(accessToken, HttpContext.RequestAborted);
+        if (processors.Error is ApiError.Unauthorized)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        processorNames = [.. (processors.Value ?? []).Select(processor => processor.Name)];
+
+        query = ParseQuery();
+        if (query is null)
+        {
+            error = "Check the filters: an unknown kind, or a day that is not a date.";
+            return;
+        }
+
+        if (query.Processor is { } chosen && !processorNames.Contains(chosen))
+        {
+            processorNames.Add(chosen); // No longer configured: it may still have discrepancies.
+        }
+
+        if (query.From > query.To)
+        {
+            error = "The first day cannot be after the last one.";
+            return;
+        }
+
+        var result = await Api.ListDiscrepanciesAsync(accessToken, query, Options.Value.PageSize, HttpContext.RequestAborted);
+        if (result.Error is ApiError.Unauthorized)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        page = result.Value;
+        error = page is null ? Display.Error(result) : null;
+    }
+
+    // Null if a filter cannot be read. Empty fields, as the filter form sends them, filter nothing.
+    private DiscrepancyQuery? ParseQuery()
+    {
+        var kind = string.IsNullOrEmpty(KindParameter) ? null : KindParameter;
+        if (kind is not null && Display.DiscrepancyKinds.All(known => known.Kind != kind))
+        {
+            return null;
+        }
+
+        var processor = string.IsNullOrWhiteSpace(ProcessorParameter) ? null : ProcessorParameter.Trim();
+        if (processor?.Length > MaxProcessorLength || !Display.TryParseDay(FromParameter, out var from) || !Display.TryParseDay(ToParameter, out var to))
+        {
+            return null;
+        }
+
+        Guid? after = null;
+        if (!string.IsNullOrEmpty(AfterParameter))
+        {
+            if (!Guid.TryParse(AfterParameter, CultureInfo.InvariantCulture, out var cursor))
+            {
+                return null;
+            }
+
+            after = cursor;
+        }
+
+        return new DiscrepancyQuery(kind, processor, from, to, after);
+    }
+
+    private static string Details(Discrepancy discrepancy) => discrepancy switch
+    {
+        { ProcessorFee: { } fee, ExpectedFee: { } expected, ProcessorCurrency: { } currency } =>
+            $"Fee {Display.Money(fee, currency)}, agreed {Display.Money(expected, currency)}",
+        { OurStatus: { } status } => $"Ours is {status}",
+        { ProcessorReference: null } => "Not in the settlement file",
+        _ => string.Empty,
+    };
+
+    // This page with the same filters, from the given discrepancy on.
+    private string PageLink(Guid? after) =>
+        Navigation.GetUriWithQueryParameters(
+            Navigation.Uri,
+            new Dictionary<string, object?>
+            {
+                ["kind"] = query?.Kind,
+                ["processor"] = query?.Processor,
+                ["from"] = query?.From is { } from ? Display.Day(from) : null,
+                ["to"] = query?.To is { } to ? Display.Day(to) : null,
+                ["after"] = after?.ToString(),
+            });
+}
