@@ -158,7 +158,7 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - The limiter runs after authentication, so it knows the merchant. Limits come from the `RateLimiting` settings and are validated at startup.
 - **Known limits:**
   - Counters live in each instance's memory: with several instances, each one allows the full budget. A shared store (Redis) would be needed then.
-  - Behind the hosting platform's proxy, the client IP comes from `X-Forwarded-For`, which the API must be configured to trust (forwarded headers); otherwise every anonymous caller shares the proxy's address. This is set up with the deploy.
+  - Behind the hosting platform's proxy, the client IP comes from `X-Forwarded-For`, which the API must be configured to trust (forwarded headers); otherwise every anonymous caller shares the proxy's address. Set up in D-044.
 
 ## D-018 — Money and the payment state machine in the domain
 
@@ -612,7 +612,7 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Referencing the Application layer directly:** faster to write, but the panel would bypass the API's validation, scoping and rate limits, and could not be deployed apart.
 - **Follow-ups:**
   - The API sees every panel call as coming from the panel's address: the per-IP limit on sign-in counts all people together. Forward the person's address (`X-Forwarded-For`), trusted by the API only from the panel.
-  - Data Protection keys live in the container: a restart signs everyone out, and two instances could not share sessions. Persist them when the panel runs more than one instance.
+  - Data Protection keys live in the container: a restart signs everyone out, and two instances could not share sessions. Persist them when the panel runs more than one instance. They can be kept in a directory since D-044.
 
 ## D-040 — Payment detail and refunds in the panel
 
@@ -689,3 +689,24 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Showing the kinds' codes** (`MissingInSettlement`): exact, and meaningless to most merchants. The codes stay in the API.
   - **The discrepancies inside each payment's page only:** a merchant would have to open every payment to find them.
 - **Follow-ups:** mark a discrepancy as resolved (D-036); show a payment's discrepancies on its page; an operator view of runs and of discrepancies with no merchant.
+
+## D-044 — Behind the hosting platform's proxy, and the panel's session keys
+
+- **Status:** Accepted · 2026-12-19
+- **Decision:**
+  - **Forwarded headers, off unless deployed.** On the hosting platform both apps run with `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`, ASP.NET Core's switch for a proxy whose addresses are not known in advance. They then take the client's address from `X-Forwarded-For` and the scheme from `X-Forwarded-Proto`:
+    - the API's per-IP limit (D-017) counts each client, not the proxy;
+    - the panel's redirects (to sign in) use `https`, the scheme the person used.
+    - Only the last address of `X-Forwarded-For` counts, the one the proxy appended. A client can send the header, but cannot choose the address it is counted under.
+    - This is safe only where the apps can be reached through the proxy alone, as on the hosting platform. Anywhere else the switch stays off and the header is ignored.
+  - **The panel's Data Protection keys** (they encrypt the session cookie and sign the antiforgery tokens) are kept in the directory `DataProtection:KeysDirectory` when it is set, under a fixed application name. Docker Compose keeps them in a volume, so rebuilding the panel keeps people signed in. Without the setting they stay in the container, as before.
+  - **On the free hosting tier the keys stay in the container:** it has no persistent disk. A restart or a deploy signs people out, which costs signing in again; a session lasts an hour at most anyway (D-039).
+- **Reason:** behind a proxy, every request seems to come from the proxy over plain HTTP. Without trusting it, one client could spend every anonymous caller's budget, and the panel would send people to `http` addresses.
+- **Rejected alternatives:**
+  - **Listing the proxy's addresses (known proxies):** stricter, but the platform does not publish them.
+  - **The keys in the database:** the panel would need the database's credentials, which it does not have by design (D-039), to keep sessions of an hour at most; and the keys would be stored unencrypted next to the data.
+  - **A fixed key ring from a secret:** it means writing Data Protection's key format by hand, and the keys would never rotate.
+- **Follow-ups:**
+  - Once deployed, check how many proxies append to `X-Forwarded-For` (deploy PR).
+  - Forward the person's address from the panel to the API (D-039).
+  - With more than one panel instance: a shared key store, with the keys encrypted at rest (for example, a blob store and a key vault).

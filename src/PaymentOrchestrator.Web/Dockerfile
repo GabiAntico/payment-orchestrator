@@ -19,6 +19,10 @@ FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 COPY --from=build /app .
 
+# Where the Data Protection keys go when a volume is mounted (D-044), owned by the user that runs the panel,
+# so a new named volume starts with that owner.
+RUN mkdir /keys && chown "$APP_UID" /keys
+
 # The non-root user that the .NET images provide.
 USER $APP_UID
 # The .NET images listen on 8080 by default (ASPNETCORE_HTTP_PORTS).
