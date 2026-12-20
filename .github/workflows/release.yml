@@ -29,6 +29,8 @@ jobs:
           token: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          # The repository's default branch is develop: releases are cut from main (D-003).
+          target-branch: main
 
   back-merge:
     needs: release-please
