@@ -102,6 +102,13 @@ if (builder.Configuration.GetValue<int?>(ProxyHopsKey) is int proxyHops)
     builder.Services.Configure<ForwardedHeadersOptions>(options => options.ForwardLimit = proxyHops);
 }
 
+// A diagnostic of the proxy chain, off unless asked for (D-044). Its startup filter goes first of all, so it sees
+// the headers before the forwarded headers middleware (whose startup filter the host adds) rewrites them.
+if (builder.Configuration.GetValue<bool>(LogProxyChainKey))
+{
+    builder.Services.Insert(0, ServiceDescriptor.Transient<IStartupFilter, ProxyChainLoggingStartupFilter>());
+}
+
 var app = builder.Build();
 
 // Off by default. Docker Compose, the tests and the demo turn it on (D-015).
@@ -151,4 +158,7 @@ public partial class Program
 {
     /// <summary>The setting with how many proxies append to X-Forwarded-For (D-044).</summary>
     public const string ProxyHopsKey = "ForwardedHeaders:ForwardLimit";
+
+    /// <summary>The setting that turns on the proxy chain diagnostic (D-044).</summary>
+    public const string LogProxyChainKey = "ForwardedHeaders:LogChain";
 }
