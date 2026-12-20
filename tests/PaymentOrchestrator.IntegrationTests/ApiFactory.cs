@@ -36,10 +36,28 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     };
 
     /// <summary>The engine the tests run on.</summary>
-    public static DatabaseProvider Provider { get; } =
-        Enum.TryParse<DatabaseProvider>(Environment.GetEnvironmentVariable(ProviderVariable), out var provider)
-            ? provider
-            : DatabaseProvider.SqlServer;
+    public static DatabaseProvider Provider { get; } = ProviderNamed(Environment.GetEnvironmentVariable(ProviderVariable));
+
+    // SQL Server when the variable is not set. A value that names no engine stops the tests: falling back to
+    // SQL Server would let a PostgreSQL run pass without touching PostgreSQL.
+    private static DatabaseProvider ProviderNamed(string? name)
+    {
+        if (string.IsNullOrEmpty(name))
+        {
+            return DatabaseProvider.SqlServer;
+        }
+
+        foreach (var provider in Enum.GetValues<DatabaseProvider>())
+        {
+            if (string.Equals(provider.ToString(), name, StringComparison.OrdinalIgnoreCase))
+            {
+                return provider;
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"{ProviderVariable} is '{name}'; it must be one of: {string.Join(", ", Enum.GetNames<DatabaseProvider>())}.");
+    }
 
     public async ValueTask InitializeAsync()
     {
