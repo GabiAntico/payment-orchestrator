@@ -6,6 +6,30 @@ Merchants integrate one API. Each payment is routed among several (simulated) pa
 
 > **Status:** work in progress. See [`docs/PRODUCT.md`](docs/PRODUCT.md) for the business rules and [`docs/DECISIONS.md`](docs/DECISIONS.md) for the design decisions.
 
+## How it fits together
+
+```mermaid
+flowchart LR
+    staff([Merchant's staff]) -->|browser| panel[Merchant panel<br/>Blazor, static SSR]
+    system([Merchant's system]) -->|X-Api-Key| api
+    panel -->|Bearer token| api[Payment API<br/>ASP.NET Core]
+    api --> db[(SQL Server or<br/>PostgreSQL)]
+    api -->|route, fail over| processors[Simulated processors<br/>alpha · bravo · charlie]
+    subgraph jobs [Background jobs in the API]
+        webhooks[Webhook delivery<br/>outbox]
+        resolution[Unknown payments<br/>and expiry]
+        reconciliation[Daily reconciliation]
+    end
+    api --- jobs
+    webhooks -->|signed POST| receiver([Merchant's webhook endpoint])
+    reconciliation -->|settlement files| processors
+```
+
+- The **API** is the only way in: the panel is one more client of it (D-039). Clean Architecture: Domain, Application, Infrastructure, Api (D-002).
+- **Payments** are routed by rules and cost, and fail over only when the processor surely did not charge (D-023 to D-026).
+- **Webhooks** are written in the same transaction as the payment (outbox) and delivered with retries and signatures (D-028 to D-031).
+- **Reconciliation** compares each processor's daily settlement file with the orchestrator's records (D-034).
+
 ## Run it locally
 
 Requires only [Docker](https://docs.docker.com/get-docker/).
@@ -41,6 +65,20 @@ docker compose up --build
 16. The next day, an hour after midnight UTC, the reconciliation job compares that file with the orchestrator's records and saves the run and its discrepancies (tables `ReconciliationRuns` and `ReconciliationDiscrepancies`).
 17. Call `GET /api/v1/reconciliation/discrepancies` to see what it found about your payments (`?kind=StatusMismatch` for the payments the processor captured although the orchestrator voided them).
 18. Open the panel at `http://localhost:8081` and sign up: it shows your API key once. Set it in Scalar (step 2) and create payments with any token of step 4, then capture one (step 5): the panel lists them, and each one opens its attempts, refunds and events. Refund the captured one from there with an amount such as `2.50`; sending the same form twice refunds once. The routing page edits the routing rules of step 7 and shows the processors. The metrics page shows how each processor did: try `tok_alpha_unavailable` and `tok_declined_insufficient_funds` (step 4) to see failovers and declines. The reconciliation page shows the discrepancies of step 17.
+
+## Deploy (Render + Neon)
+
+The public demo runs on Render's free plan, as two Docker web services described in [`render.yaml`](render.yaml), with the database on Neon's free plan (D-046). Render deploys `main`, so each release goes live.
+
+1. **Neon:** create a project with PostgreSQL 17 in AWS US East (N. Virginia), next to Render's Virginia region. In *Connect*, turn connection pooling off and build an Npgsql connection string from the parts shown: `Host=<host>;Database=<database>;Username=<user>;Password=<password>;SSL Mode=Require`.
+2. **Render:** *New* → *Blueprint*, connect this repository, branch `main`. Render reads `render.yaml` and asks for two values:
+   - `ConnectionStrings__PaymentOrchestrator`: the connection string of step 1.
+   - `PanelApi__BaseUrl`: the API's address, `https://payment-orchestrator-api.onrender.com/`. If Render names the service differently, correct it later in the panel's *Environment*.
+
+   Render generates `PanelTokens__SigningKey` itself; nobody needs to see it.
+3. Wait for both deploys: the API runs the migrations when it starts. Then open the panel (`https://payment-orchestrator-panel.onrender.com`) and the API reference (`https://payment-orchestrator-api.onrender.com/scalar`).
+
+On the free plan a service sleeps after 15 minutes without traffic, and the first request after that takes about a minute. The background jobs run only while the API is awake; reconciliation catches up on the days it missed. A restart signs people out of the panel (D-044).
 
 ## License
 
