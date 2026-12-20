@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0](https://github.com/GabiAntico/payment-orchestrator/compare/v0.1.0...v1.0.0) (2026-12-20)
+
+
+### Features
+
+* **deploy:** count each client behind Render's two proxies, and link the live demo ([#45](https://github.com/GabiAntico/payment-orchestrator/issues/45)) ([85a5733](https://github.com/GabiAntico/payment-orchestrator/commit/85a573314f26e07a913bd8d1e8c9faca1980cb35))
+
 ## 0.1.0 (2026-12-20)
 
 
