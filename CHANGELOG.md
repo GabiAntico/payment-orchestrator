@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/GabiAntico/payment-orchestrator/compare/v1.0.0...v1.1.0) (2026-12-20)
+
+
+### Features
+
+* **api:** diagnose the proxy chain behind the hosting platform without logging addresses ([#49](https://github.com/GabiAntico/payment-orchestrator/issues/49)) ([73e2b0c](https://github.com/GabiAntico/payment-orchestrator/commit/73e2b0cc509dbce9ec1504c599b179ad33fb4f21))
+
 ## [1.0.0](https://github.com/GabiAntico/payment-orchestrator/compare/v0.1.0...v1.0.0) (2026-12-20)
 
 
