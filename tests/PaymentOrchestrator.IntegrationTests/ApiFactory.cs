@@ -1,25 +1,45 @@
+using DotNet.Testcontainers.Containers;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
+using Npgsql;
 using PaymentOrchestrator.Infrastructure;
 using PaymentOrchestrator.Infrastructure.Persistence;
 using Testcontainers.MsSql;
+using Testcontainers.PostgreSql;
 
 [assembly: AssemblyFixture(typeof(PaymentOrchestrator.IntegrationTests.ApiFactory))]
 
 namespace PaymentOrchestrator.IntegrationTests;
 
 /// <summary>
-/// The real API host, backed by a real SQL Server in a container (D-014). One instance, and so one
-/// container, is shared by every test in the assembly; the schema is created by the migrations,
-/// as in a deployment.
+/// The real API host, backed by a real database in a container (D-014): SQL Server, the development engine, or
+/// PostgreSQL, the deployed one, when <c>TEST_DATABASE_PROVIDER</c> is <c>Postgres</c> (D-045). One instance,
+/// and so one container, is shared by every test in the assembly; the schema is created by the migrations, as
+/// in a deployment.
 /// </summary>
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    // Same engine as the development database.
-    private const string SqlServerImage = "mcr.microsoft.com/mssql/server:2025-latest";
+    /// <summary>The environment variable that picks the database engine the tests run on.</summary>
+    public const string ProviderVariable = "TEST_DATABASE_PROVIDER";
 
-    private readonly MsSqlContainer database = new MsSqlBuilder(SqlServerImage).Build();
+    // Same engines as the development database and the deployed one.
+    private const string SqlServerImage = "mcr.microsoft.com/mssql/server:2025-latest";
+    private const string PostgresImage = "postgres:17";
+
+    private const string DatabaseName = "PaymentOrchestrator";
+
+    private readonly IDatabaseContainer database = Provider switch
+    {
+        DatabaseProvider.Postgres => new PostgreSqlBuilder(PostgresImage).Build(),
+        _ => new MsSqlBuilder(SqlServerImage).Build(),
+    };
+
+    /// <summary>The engine the tests run on.</summary>
+    public static DatabaseProvider Provider { get; } =
+        Enum.TryParse<DatabaseProvider>(Environment.GetEnvironmentVariable(ProviderVariable), out var provider)
+            ? provider
+            : DatabaseProvider.SqlServer;
 
     public async ValueTask InitializeAsync()
     {
@@ -31,14 +51,13 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        // The container's connection string points to "master": use a database of our own.
-        var connectionString = new SqlConnectionStringBuilder(database.GetConnectionString())
-        {
-            InitialCatalog = "PaymentOrchestrator",
-        }.ConnectionString;
+        // The container's connection string points to the engine's default database: use one of our own.
+        var connectionString = Provider == DatabaseProvider.Postgres
+            ? new NpgsqlConnectionStringBuilder(database.GetConnectionString()) { Database = DatabaseName }.ConnectionString
+            : new SqlConnectionStringBuilder(database.GetConnectionString()) { InitialCatalog = DatabaseName }.ConnectionString;
 
         builder.UseSetting($"ConnectionStrings:{DependencyInjection.ConnectionStringName}", connectionString);
-        builder.UseSetting(DependencyInjection.ProviderKey, nameof(DatabaseProvider.SqlServer));
+        builder.UseSetting(DependencyInjection.ProviderKey, Provider.ToString());
         builder.UseSetting(DependencyInjection.MigrateOnStartupKey, "true");
 
         // Every test calls from the same (empty) client address: keep the anonymous budget out of the

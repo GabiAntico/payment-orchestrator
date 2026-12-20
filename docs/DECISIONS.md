@@ -118,7 +118,7 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Every model change ships with a migration for both providers**, added together with `scripts/add-migration.sh <Name>` (the dotnet-ef tool, pinned in `.config/dotnet-tools.json`, run in the .NET SDK container). A unit test fails when either provider's migrations do not match the model.
   - **Fail fast:** a missing connection string or an unknown provider stops the API at startup, with an error that never includes the connection string.
   - **Health:** `GET /health` is liveness and checks nothing (the process answers); `GET /health/ready` is readiness and checks the database. A database outage makes the API not ready, but must not make the hosting platform restart it in a loop.
-  - **Integration tests** run against SQL Server 2025 started with Testcontainers: one container for the whole test assembly (an xUnit v3 assembly fixture), with the schema created by the migrations, as in a deployment. `scripts/check-in-docker.sh` passes the host's Docker socket to the SDK container for this.
+  - **Integration tests** run against SQL Server 2025 (and, since D-045, PostgreSQL) started with Testcontainers: one container for the whole test assembly (an xUnit v3 assembly fixture), with the schema created by the migrations, as in a deployment. `scripts/check-in-docker.sh` passes the host's Docker socket to the SDK container for this.
 - **Reason:** SQL Server is the target engine and PostgreSQL the free hosting option (D-002). Migrations generate provider-specific SQL, so one set cannot serve both; two context types is one of the two approaches the EF Core documentation describes, and it keeps a single model with no extra projects.
 - **Rejected alternatives:**
   - One migrations project per provider: the same result with two more projects.
@@ -710,3 +710,17 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - Once deployed, check how many proxies append to `X-Forwarded-For` (deploy PR).
   - Forward the person's address from the panel to the API (D-039).
   - With more than one panel instance: a shared key store, with the keys encrypted at rest (for example, a blob store and a key vault).
+
+## D-045 — The integration tests on both database engines
+
+- **Status:** Accepted · 2026-12-20
+- **Decision:**
+  - **The whole integration suite runs on PostgreSQL too**, the engine of the deployed demo (D-002). `TEST_DATABASE_PROVIDER=Postgres` makes the shared test host start PostgreSQL 17 with Testcontainers instead of SQL Server; the migrations create its schema, as in a deployment. CI runs the suite on SQL Server and then again on PostgreSQL; `scripts/check-in-docker.sh` passes the variable through.
+  - The first run on PostgreSQL found two differences, fixed here:
+    - **Time precision.** PostgreSQL keeps microseconds; .NET and SQL Server keep 100 nanoseconds. A payment's `createdAt` as the API answered it then differed from the same payment read back. The clock is now cut to the microsecond (`MicrosecondTimeProvider`), so what is saved is exactly what was answered, on both engines.
+    - **A list of ids in Dapper SQL.** Dapper expands `IN @ids` into one parameter per id on SQL Server; Npgsql takes the list whole, as an array, which needs `= ANY(@ids)`. Reconciliation's lookup of payments by authorization (D-034) writes it as each provider takes it. The rest of the SQL already ran unchanged, as D-034 and D-042 intended.
+- **Reason:** the demo runs on an engine the tests never touched. Each engine accepts things the other rejects, so only running the suite on both shows that the deployed app works.
+- **Rejected alternatives:**
+  - **Only the reconciliation and metrics queries on PostgreSQL:** the time precision difference was in plain EF Core code, which nothing pointed at.
+  - **Rounding times when saving them (a value converter):** the entity in memory, and so the API's answer, would keep the finer time.
+  - **Moving the lookup to EF Core** for a portable `Contains`: it would mix two ways of reading in one class to avoid a one-line difference.
