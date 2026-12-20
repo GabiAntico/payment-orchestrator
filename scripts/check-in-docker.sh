@@ -3,10 +3,11 @@
 # on a copy of the working tree. Useful when the host cannot run freshly built binaries
 # (for example, Windows with Smart App Control enforced) or to reproduce CI exactly.
 #
-# Integration tests start SQL Server with Testcontainers, so the container gets the host's
+# Integration tests start their database with Testcontainers, so the container gets the host's
 # Docker socket and reaches the containers it starts through the host (D-014).
 #
 # Usage: scripts/check-in-docker.sh
+#        TEST_DATABASE_PROVIDER=Postgres scripts/check-in-docker.sh   (integration tests on PostgreSQL, D-045)
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,6 +19,7 @@ MSYS_NO_PATHCONV=1 docker run --rm \
   -v /var/run/docker.sock:/var/run/docker.sock \
   --add-host=host.docker.internal:host-gateway \
   -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
+  -e TEST_DATABASE_PROVIDER \
   "mcr.microsoft.com/dotnet/sdk:$sdk_version" \
   bash -c '
     set -euo pipefail

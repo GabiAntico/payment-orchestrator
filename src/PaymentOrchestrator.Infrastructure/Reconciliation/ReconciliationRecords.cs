@@ -1,3 +1,4 @@
+using System.Globalization;
 using Dapper;
 using Microsoft.EntityFrameworkCore;
 using PaymentOrchestrator.Application.Reconciliation;
@@ -11,7 +12,7 @@ namespace PaymentOrchestrator.Infrastructure.Reconciliation;
 /// The orchestrator's side of a reconciliation, read with Dapper (D-034): plain set-based queries that return
 /// flat rows, with no entities to track. The SQL is written to run unchanged on SQL Server and PostgreSQL:
 /// identifiers in double quotes, named parameters, and no timestamps in the results (the two providers
-/// return them as different types).
+/// return them as different types). The one exception is a list of ids, written as each provider takes it.
 /// </summary>
 internal sealed class ReconciliationRecords(PaymentOrchestratorDbContext context) : IReconciliationRecords
 {
@@ -38,8 +39,14 @@ internal sealed class ReconciliationRecords(PaymentOrchestratorDbContext context
     private const string PaymentsSql = """
         SELECT "Id" AS "PaymentId", "MerchantId", "ProcessorReference" AS "AuthorizationId", "Status"
         FROM "Payments"
-        WHERE "Processor" = @Processor AND "ProcessorReference" IN @AuthorizationIds
+        WHERE "Processor" = @Processor AND "ProcessorReference" {0}
         """;
+
+    // Dapper expands a list into one parameter per item on SQL Server; Npgsql takes it whole, as an array.
+    private string PaymentsQuery => string.Format(
+        CultureInfo.InvariantCulture,
+        PaymentsSql,
+        context.Database.IsNpgsql() ? "= ANY(@AuthorizationIds)" : "IN @AuthorizationIds");
 
     public Task<IReadOnlyList<RecordedOperation>> CapturesAsync(string processor, ReconciliationWindow window, CancellationToken cancellationToken) =>
         OperationsAsync(CapturesSql, processor, window, cancellationToken);
@@ -55,7 +62,7 @@ internal sealed class ReconciliationRecords(PaymentOrchestratorDbContext context
         foreach (var chunk in authorizationIds.Chunk(MaxIdsPerQuery))
         {
             var rows = await context.Database.GetDbConnection().QueryAsync<PaymentRow>(
-                new CommandDefinition(PaymentsSql, new { Processor = processor, AuthorizationIds = chunk }, cancellationToken: cancellationToken));
+                new CommandDefinition(PaymentsQuery, new { Processor = processor, AuthorizationIds = chunk }, cancellationToken: cancellationToken));
             payments.AddRange(rows.Select(row =>
                 new KnownPayment(row.PaymentId, row.MerchantId, row.AuthorizationId, Enum.Parse<PaymentStatus>(row.Status))));
         }
