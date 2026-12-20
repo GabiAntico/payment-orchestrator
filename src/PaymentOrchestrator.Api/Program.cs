@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using PaymentOrchestrator.Api.Authentication;
 using PaymentOrchestrator.Api.Errors;
 using PaymentOrchestrator.Api.Jobs;
@@ -88,6 +89,13 @@ builder.Services.AddProblemDetails(options =>
 // Broken business rules → 409 or 422 problem details with a stable code (D-020).
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 
+// Behind a proxy (ASPNETCORE_FORWARDEDHEADERS_ENABLED), the client is the address the first trusted proxy saw.
+// How many proxies append to X-Forwarded-For depends on the host: 1 unless set (D-044).
+if (builder.Configuration.GetValue<int?>(ProxyHopsKey) is int proxyHops and > 0)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options => options.ForwardLimit = proxyHops);
+}
+
 var app = builder.Build();
 
 // Off by default. Docker Compose, the tests and the demo turn it on (D-015).
@@ -131,3 +139,10 @@ if (app.Environment.IsDevelopment())
 }
 
 await app.RunAsync();
+
+/// <summary>The API's entry point.</summary>
+public partial class Program
+{
+    /// <summary>The setting with how many proxies append to X-Forwarded-For (D-044).</summary>
+    public const string ProxyHopsKey = "ForwardedHeaders:ForwardLimit";
+}
