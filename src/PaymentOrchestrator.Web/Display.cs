@@ -50,6 +50,36 @@ public static class Display
     public static string Time(DateTimeOffset time) =>
         time.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
 
+    /// <summary>A day as a date field sends it, yyyy-MM-dd; an empty field is no day. False when it is not a date.</summary>
+    public static bool TryParseDay(string? value, out DateOnly? day)
+    {
+        day = null;
+        if (string.IsNullOrEmpty(value))
+        {
+            return true;
+        }
+
+        if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            return false;
+        }
+
+        day = parsed;
+        return true;
+    }
+
+    /// <summary>A rate from 0 to 1 as a percentage, "87.5 %"; a dash when there is none.</summary>
+    public static string Rate(decimal? rate) =>
+        rate is { } value ? string.Create(CultureInfo.InvariantCulture, $"{value * 100:0.0} %") : "—";
+
+    /// <summary>Milliseconds, "120 ms" or "2.5 s"; a dash when there are none.</summary>
+    public static string Latency(long? milliseconds) => milliseconds switch
+    {
+        null => "—",
+        < 1000 => string.Create(CultureInfo.InvariantCulture, $"{milliseconds} ms"),
+        _ => string.Create(CultureInfo.InvariantCulture, $"{milliseconds / 1000m:0.#} s"),
+    };
+
     public static string Day(DateOnly? day) => day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
 
     /// <summary>What to tell the person when the API refused or could not answer: by the problem's code first.</summary>

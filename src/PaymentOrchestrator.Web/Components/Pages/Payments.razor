@@ -148,7 +148,7 @@ else if (page is not null)
             return null;
         }
 
-        if (!TryParseDay(FromParameter, out var from) || !TryParseDay(ToParameter, out var to))
+        if (!Display.TryParseDay(FromParameter, out var from) || !Display.TryParseDay(ToParameter, out var to))
         {
             return null;
         }
@@ -165,23 +165,6 @@ else if (page is not null)
         }
 
         return new PaymentQuery(status, from, to, after);
-    }
-
-    private static bool TryParseDay(string? value, out DateOnly? day)
-    {
-        day = null;
-        if (string.IsNullOrEmpty(value))
-        {
-            return true;
-        }
-
-        if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
-        {
-            return false;
-        }
-
-        day = parsed;
-        return true;
     }
 
     // This page with the same filters, from the given payment on.

@@ -17,7 +17,7 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219163530_AddPaymentsListIndex";
+    public override string LastMigrationId => "20261220002448_AddAttemptDurations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -229,6 +229,9 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTimeOffset?>("CompletedAt")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<long?>("DurationMs")
+                    .HasColumnType("bigint");
 
                 b.Property<int>("Number")
                     .HasColumnType("integer");
@@ -471,7 +474,8 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("Version")
                     .IsConcurrencyToken()
-                    .HasColumnType("integer");
+                    .HasColumnType("integer")
+                    .HasColumnName("Version");
 
                 b.ComplexCollection(typeof(List<Dictionary<string, object>>), "rules", "PaymentOrchestrator.Domain.Routing.MerchantRouting.rules#RoutingRule", b1 =>
                     {

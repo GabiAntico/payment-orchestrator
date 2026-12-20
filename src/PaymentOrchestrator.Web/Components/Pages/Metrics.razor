@@ -1,0 +1,157 @@
+@page "/metrics"
+@attribute [Authorize]
+@inject PanelApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Processor metrics · Payment Orchestrator</PageTitle>
+
+<h1>Processor metrics</h1>
+
+@* A GET form, as in the payments list: the period lives in the URL. *@
+<form method="get" class="filters">
+    <label>
+        From
+        <input type="date" name="from" value="@Display.Day(report?.From ?? from)" />
+    </label>
+    <label>
+        To
+        <input type="date" name="to" value="@Display.Day(report?.To ?? to)" />
+    </label>
+    <button type="submit">Show</button>
+    <a href="metrics">Last 7 days</a>
+</form>
+
+@if (report is null)
+{
+    <p class="error" role="alert">@error</p>
+}
+else
+{
+    <p class="hint">
+        The authorization attempts of the payments created from @Display.Day(report.From) to @Display.Day(report.To)
+        (UTC, both days included). The approval rate counts only the issuers' answers; the failure rate counts the
+        processor being down, silent or failing.
+    </p>
+
+    <table class="metrics">
+        <thead>
+            <tr>
+                <th>Processor</th>
+                <th class="amount">Attempts</th>
+                <th class="amount">Approved</th>
+                <th class="amount">Declined</th>
+                <th class="amount">Down</th>
+                <th class="amount">Timed out</th>
+                <th class="amount">Errors</th>
+                <th class="amount">No answer yet</th>
+                <th class="amount">Took over</th>
+                <th class="amount">Approval rate</th>
+                <th class="amount">Failure rate</th>
+                <th class="amount">Average</th>
+                <th class="amount">p95</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var processor in report.Processors)
+            {
+                <tr data-processor="@processor.Processor">
+                    <td><code>@processor.Processor</code></td>
+                    <td class="amount">@processor.Attempts</td>
+                    <td class="amount">@processor.Approved</td>
+                    <td class="amount">@processor.Declined</td>
+                    <td class="amount">@processor.Unavailable</td>
+                    <td class="amount">@processor.TimedOut</td>
+                    <td class="amount">@processor.Errors</td>
+                    <td class="amount">@processor.Pending</td>
+                    <td class="amount">@processor.Failovers</td>
+                    <td class="amount">@Display.Rate(processor.ApprovalRate)</td>
+                    <td class="amount">@Display.Rate(processor.FailureRate)</td>
+                    <td class="amount">@Display.Latency(processor.AverageLatencyMs)</td>
+                    <td class="amount">@(processor.P95LatencyMs is null ? "—" : "≤ " + Display.Latency(processor.P95LatencyMs))</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p class="hint">
+        "Took over" counts the payments a processor received after another one was down: the failover. The p95 is an
+        upper bound: 95 % of the answers took at most that long.
+    </p>
+
+    <h2>Time to answer</h2>
+    @if (report.Processors.FirstOrDefault()?.Latency is { Count: > 0 } ranges)
+    {
+        <table class="metrics latency">
+            <thead>
+                <tr>
+                    <th>Processor</th>
+                    @foreach (var range in ranges)
+                    {
+                        <th class="amount">@RangeName(range)</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var processor in report.Processors)
+                {
+                    <tr data-latency="@processor.Processor">
+                        <td><code>@processor.Processor</code></td>
+                        @foreach (var range in processor.Latency)
+                        {
+                            <td class="amount">@range.Count</td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    private ProcessorMetricsReport? report;
+    private DateOnly? from;
+    private DateOnly? to;
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "from")]
+    private string? FromParameter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "to")]
+    private string? ToParameter { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Display.TryParseDay(FromParameter, out from) || !Display.TryParseDay(ToParameter, out to))
+        {
+            error = "Check the days: one of them is not a date.";
+            return;
+        }
+
+        if (from > to)
+        {
+            error = "The first day cannot be after the last one.";
+            return;
+        }
+
+        var accessToken = await PanelSession.AccessTokenAsync(HttpContext);
+        var result = accessToken is null
+            ? ApiResult<ProcessorMetricsReport>.Failure(ApiError.Unauthorized)
+            : await Api.GetProcessorMetricsAsync(accessToken, from, to, HttpContext.RequestAborted);
+        if (result.Error is ApiError.Unauthorized)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        report = result.Value;
+        error = report is not null
+            ? null
+            : result.Error is ApiError.Invalid ? "Choose at most 92 days." : Display.Error(result);
+    }
+
+    private static string RangeName(LatencyBucket range) => range.UpToMs is { } upTo
+        ? $"{Display.Latency(range.OverMs)}–{Display.Latency(upTo)}"
+        : $"over {Display.Latency(range.OverMs)}";
+}

@@ -38,8 +38,11 @@ public sealed class PaymentAttempt
 
     public DateTimeOffset? CompletedAt { get; private set; }
 
-    /// <summary>How long the processor took to answer.</summary>
-    public TimeSpan? Duration => CompletedAt - StartedAt;
+    /// <summary>
+    /// How long the processor took to answer, in whole milliseconds; null until it answers. Stored, not worked out
+    /// from the two times, so reports can add it up in plain SQL on every database (D-042).
+    /// </summary>
+    public long? DurationMs { get; private set; }
 
     internal void Complete(AttemptOutcome outcome, string? reason, DateTimeOffset now)
     {
@@ -56,6 +59,9 @@ public sealed class PaymentAttempt
         Outcome = outcome;
         Reason = reason;
         CompletedAt = now;
+
+        // A clock that moved back between the two readings is not a negative duration.
+        DurationMs = Math.Max(0, (long)(now - StartedAt).TotalMilliseconds);
     }
 }
 

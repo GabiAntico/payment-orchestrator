@@ -655,3 +655,23 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Locking the rules while someone edits:** needs leases and their expiry, for a page that may be left open for hours.
   - **Editing in the browser with JavaScript (or Blazor interactive):** smoother, but the panel works as plain forms (D-039), and the server still has to check every rule.
 - **Follow-ups:** a preview of where a payment of a given currency and amount would go; cache the rules per merchant (D-024).
+
+## D-042 — Processor metrics: counted by the database with Dapper, latency as a histogram
+
+- **Status:** Accepted · 2026-12-19
+- **Decision:**
+  - **`GET /api/v1/processors/metrics?from&to`** reports, per processor, the merchant's authorization attempts of the payments created on those UTC days (both included; by default the last 7 days, today included; at most 92 days). Every configured processor shows up, with zeros if it had no attempts.
+  - **What it counts:** attempts by outcome (approved, declined, unavailable, timed out, errors, no answer yet), failovers (attempts after another processor's), and two rates that mean different things:
+    - **approval rate** = approved ÷ (approved + declined): the issuers' answers. An outage is not an issuer saying no, so it stays out;
+    - **failure rate** = (unavailable + timed out + errors) ÷ attempts with an outcome: how often the processor itself failed.
+  - **Latency as a histogram**, as Prometheus does: the database counts the answers within 100, 250, 500, 1,000, 2,500 and 5,000 ms (cumulative), and the application turns that into a count per range, the average, and the p95 as the first bound that holds 95 % of the answers (an upper bound; past the last bound, the slowest answer).
+  - **One grouped query with Dapper** (`ProcessorMetricsReader`), as in reconciliation (D-034): `SUM(CASE …)` per outcome and per bound, `GROUP BY` processor. It returns one row per processor, however many attempts there are; the payments are found by the `(MerchantId, CreatedAt, Id)` index, their attempts by `(PaymentId, Number)`. The outcome names in the SQL come from the enum (`nameof`).
+  - **Each attempt stores its duration** (`DurationMs`, set when the processor answers). Subtracting two times is not the same SQL on SQL Server and PostgreSQL; a stored number is. The migration fills it for the attempts that already answered, with each provider's own SQL.
+  - **The panel's `/metrics` page** shows the table and the histogram, for a period chosen with a GET form, as the payments list (D-039).
+- **Reason:** routing is only as good as what the merchant knows about each processor. Counting in the database keeps the report one quick query; a histogram gives a percentile without reading every duration, which is how monitoring systems do it.
+- **Rejected alternatives:**
+  - **Percentiles in SQL** (`PERCENTILE_CONT`): an aggregate in PostgreSQL and a window function in SQL Server, so not the same SQL; and exact percentiles need every row.
+  - **Reading every attempt into the application:** exact, and grows with the merchant's volume.
+  - **EF Core LINQ:** possible for counts, but the conditional sums are clearer as SQL, and this is the read-only report Dapper is used for (D-034).
+  - **Metrics by attempt time instead of payment creation:** almost the same days, but without the index the list already uses.
+- **Follow-ups:** simulated latency per processor, so the demo shows differences (the simulator answers as fast as it saves its record); an operator view across merchants; check the SQL and the migration's PostgreSQL backfill with the deploy (plan PR 15).
