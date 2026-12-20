@@ -699,6 +699,7 @@ Architecture, technology and process decisions, with the reasoning behind them. 
     - the panel's redirects (to sign in) use `https`, the scheme the person used.
     - Only the last address of `X-Forwarded-For` counts, the one the proxy appended. A client can send the header, but cannot choose the address it is counted under.
     - This is safe only where the apps can be reached through the proxy alone, as on the hosting platform. Anywhere else the switch stays off and the header is ignored.
+    - **How many proxies append** is the API's setting `ForwardedHeaders:ForwardLimit`, 1 unless set. Render sits behind a content delivery network, so two proxies append: on the live demo, with 1, one client's requests fell under several addresses (the network's edges) and got several budgets. The Blueprint sets 2, checked again on the live demo after each change. Addresses a client sends itself come before both and never count. Too high a value is unsafe the other way: a client could add addresses of its own and choose the one counted. A value below 1 stops the API.
   - **The panel's Data Protection keys** (they encrypt the session cookie and sign the antiforgery tokens) are kept in the directory `DataProtection:KeysDirectory` when it is set, under a fixed application name. Docker Compose keeps them in a volume, so rebuilding the panel keeps people signed in. Without the setting they stay in the container, as before.
   - **On the free hosting tier the keys stay in the container:** it has no persistent disk. A restart or a deploy signs people out, which costs signing in again; a session lasts an hour at most anyway (D-039).
 - **Reason:** behind a proxy, every request seems to come from the proxy over plain HTTP. Without trusting it, one client could spend every anonymous caller's budget, and the panel would send people to `http` addresses.
@@ -707,7 +708,6 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **The keys in the database:** the panel would need the database's credentials, which it does not have by design (D-039), to keep sessions of an hour at most; and the keys would be stored unencrypted next to the data.
   - **A fixed key ring from a secret:** it means writing Data Protection's key format by hand, and the keys would never rotate.
 - **Follow-ups:**
-  - Once deployed, check how many proxies append to `X-Forwarded-For` (deploy PR).
   - Forward the person's address from the panel to the API (D-039).
   - With more than one panel instance: a shared key store, with the keys encrypted at rest (for example, a blob store and a key vault).
 
@@ -740,7 +740,7 @@ Architecture, technology and process decisions, with the reasoning behind them. 
     - Render generates `PanelTokens__SigningKey` (32 random bytes, base64), and nobody sees it;
     - the owner enters the Neon connection string in Render's dashboard when the Blueprint is created.
     - Neon's direct endpoint, not the pooled one: the pooler works per transaction, which does not suit the migrations.
-  - **The panel calls the API at its public address:** free services cannot receive traffic on Render's private network.
+  - **The panel calls the API at its public address:** free services cannot receive traffic on Render's private network. That address is copied from the API's page in Render once it exists, never guessed from the service's name: the name was taken, Render added a suffix, and the plain name answered as someone else's service, which would have received the panel's sign-ins. A smoke test of the live demo caught it before anyone signed in; until the address is set, the panel points to `https://example.invalid/` and fails safely.
   - **Rehearsed before deploying:** both images run in Production against PostgreSQL 17 with the Blueprint's settings, behind simulated forwarded headers.
 - **Reason:** the demo must be reachable by an interviewer at no cost, and run the same images that CI builds and tests.
 - **Known limits of the free plans:**
@@ -751,4 +751,4 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Rejected alternatives:**
   - **Deploying `develop`:** every merge would go live without a release.
   - **Azure App Service with SQL Server:** the target engine, but without a lasting free plan.
-- **Follow-ups:** check how many proxies append to `X-Forwarded-For` on Render (D-044); the demo's live addresses in the README.
+- **Live since 2026-12-20:** the addresses are at the top of the README. Proxy hops on Render: D-044.
