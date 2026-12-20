@@ -117,7 +117,7 @@ public sealed record PaymentAttemptResponse(
             attempt.Reason,
             attempt.StartedAt,
             attempt.CompletedAt,
-            attempt.Duration is { } duration ? (long)duration.TotalMilliseconds : null);
+            attempt.DurationMs);
 }
 
 /// <summary>A payment in a list: its own fields, without attempts. <c>GET /api/v1/payments/{id}</c> has them all.</summary>

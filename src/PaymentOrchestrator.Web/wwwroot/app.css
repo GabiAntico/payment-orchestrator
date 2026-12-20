@@ -270,3 +270,12 @@ button:disabled {
     color: var(--danger);
     font-weight: 600;
 }
+
+.metrics td,
+.metrics th {
+    white-space: nowrap;
+}
+
+main:has(.metrics) {
+    max-width: 90rem;
+}

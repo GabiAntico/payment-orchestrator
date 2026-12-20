@@ -100,6 +100,24 @@ public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logg
             cancellationToken,
             WithETag);
 
+    /// <summary>The processor metrics over these UTC days, both included; the API picks the last 7 days when both are null.</summary>
+    public Task<ApiResult<ProcessorMetricsReport>> GetProcessorMetricsAsync(
+        string accessToken, DateOnly? from, DateOnly? to, CancellationToken cancellationToken)
+    {
+        var uri = new StringBuilder("api/v1/processors/metrics");
+        var separator = '?';
+        foreach (var (name, day) in new[] { ("from", from), ("to", to) })
+        {
+            if (day is { } value)
+            {
+                uri.Append(separator).Append(name).Append('=').Append(value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                separator = '&';
+            }
+        }
+
+        return SendAsync<ProcessorMetricsReport>(() => Authorized(HttpMethod.Get, uri.ToString(), accessToken), cancellationToken);
+    }
+
     private static RoutingRules WithETag(RoutingRules rules, HttpResponseMessage response) => rules with { ETag = response.Headers.ETag?.Tag };
 
     // read: what the value takes from the answer's headers, such as the ETag.

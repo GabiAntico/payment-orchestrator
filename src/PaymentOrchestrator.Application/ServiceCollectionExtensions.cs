@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using PaymentOrchestrator.Application.Merchants;
+using PaymentOrchestrator.Application.Metrics;
 using PaymentOrchestrator.Application.Payments;
 using PaymentOrchestrator.Application.Reconciliation;
 using PaymentOrchestrator.Application.Routing;
@@ -25,6 +26,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<WebhookDeliveryService>();
         services.AddScoped<ReconciliationService>();
         services.AddScoped<DiscrepancyService>();
+        services.AddScoped<ProcessorMetricsService>();
 
         return services;
     }

@@ -99,9 +99,9 @@ public class PaymentTests
         payment.Authorize(Now.AddSeconds(3));
 
         first.Outcome.ShouldBe(AttemptOutcome.Unavailable);
-        first.Duration.ShouldBe(TimeSpan.FromSeconds(1));
+        first.DurationMs.ShouldBe(1000);
         second.Number.ShouldBe(2);
-        second.Duration.ShouldBe(TimeSpan.FromSeconds(2));
+        second.DurationMs.ShouldBe(2000);
         payment.Processor.ShouldBe("charlie");
         payment.ProcessorReference.ShouldBe(second.Id);
     }

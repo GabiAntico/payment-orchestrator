@@ -76,6 +76,28 @@ public sealed record RoutingRules(IReadOnlyList<RoutingRule> Rules, DateTimeOffs
 
 public sealed record ReplaceRoutingRulesRequest(IReadOnlyList<RoutingRule> Rules);
 
+/// <summary>How each processor did with the merchant's payments created on these UTC days (D-042).</summary>
+public sealed record ProcessorMetricsReport(DateOnly From, DateOnly To, IReadOnlyList<ProcessorMetrics> Processors);
+
+public sealed record ProcessorMetrics(
+    string Processor,
+    long Attempts,
+    long Approved,
+    long Declined,
+    long Unavailable,
+    long TimedOut,
+    long Errors,
+    long Pending,
+    long Failovers,
+    decimal? ApprovalRate,
+    decimal? FailureRate,
+    long? AverageLatencyMs,
+    long? P95LatencyMs,
+    IReadOnlyList<LatencyBucket> Latency);
+
+/// <summary>Answers that took more than <paramref name="OverMs"/> and at most <paramref name="UpToMs"/> (no limit when null).</summary>
+public sealed record LatencyBucket(long OverMs, long? UpToMs, long Count);
+
 /// <summary>Which payments to list; null filters nothing. Days are UTC, both included.</summary>
 public sealed record PaymentQuery(string? Status, DateOnly? From, DateOnly? To, Guid? After);
 
