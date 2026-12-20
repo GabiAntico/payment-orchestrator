@@ -46,6 +46,18 @@ public class BehindAProxyTests(ApiFactory factory)
         (await RegisterFromAsync(client, "203.0.113.99, 203.0.113.10, 198.51.100.3")).StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task A_proxy_count_below_one_stops_the_api(int proxyHops)
+    {
+        await using var api = Api(trustProxy: true, proxyHops);
+
+        var error = Should.Throw<Exception>(() => api.CreateClient());
+
+        error.ToString().ShouldContain($"{Program.ProxyHopsKey} must be 1 or more; it is {proxyHops}.");
+    }
+
     [Fact]
     public async Task Without_the_setting_the_header_is_ignored()
     {

@@ -90,9 +90,15 @@ builder.Services.AddProblemDetails(options =>
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 
 // Behind a proxy (ASPNETCORE_FORWARDEDHEADERS_ENABLED), the client is the address the first trusted proxy saw.
-// How many proxies append to X-Forwarded-For depends on the host: 1 unless set (D-044).
-if (builder.Configuration.GetValue<int?>(ProxyHopsKey) is int proxyHops and > 0)
+// How many proxies append to X-Forwarded-For depends on the host: 1 unless set (D-044). A wrong value would
+// change which address the rate limiter counts, so it stops the API, as the other settings do.
+if (builder.Configuration.GetValue<int?>(ProxyHopsKey) is int proxyHops)
 {
+    if (proxyHops < 1)
+    {
+        throw new InvalidOperationException($"{ProxyHopsKey} must be 1 or more; it is {proxyHops}.");
+    }
+
     builder.Services.Configure<ForwardedHeadersOptions>(options => options.ForwardLimit = proxyHops);
 }
 
