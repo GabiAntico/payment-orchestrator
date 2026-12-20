@@ -724,3 +724,31 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Only the reconciliation and metrics queries on PostgreSQL:** the time precision difference was in plain EF Core code, which nothing pointed at.
   - **Rounding times when saving them (a value converter):** the entity in memory, and so the API's answer, would keep the finer time.
   - **Moving the lookup to EF Core** for a portable `Contains`: it would mix two ways of reading in one class to avoid a one-line difference.
+
+## D-046 — The public demo on Render and Neon
+
+- **Status:** Accepted · 2026-12-20
+- **Decision:**
+  - **Render Blueprint (`render.yaml`):** the API and the panel as two free Docker web services, built from their Dockerfiles, in the Virginia region. Neon's free PostgreSQL runs next to them (AWS US East).
+  - **Deployed from `main`:** a deploy is a release (D-006), never a merge to `develop`.
+  - **Configuration:**
+    - `Database__Provider=Postgres`, with the migrations run when the API starts (D-015);
+    - `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` on both services (D-044);
+    - `PORT=8080`, the port the .NET images listen on;
+    - health checks on `/health`, liveness only (D-014).
+  - **Secrets stay out of the repository and out of anyone's hands where possible:**
+    - Render generates `PanelTokens__SigningKey` (32 random bytes, base64), and nobody sees it;
+    - the owner enters the Neon connection string in Render's dashboard when the Blueprint is created.
+    - Neon's direct endpoint, not the pooled one: the pooler works per transaction, which does not suit the migrations.
+  - **The panel calls the API at its public address:** free services cannot receive traffic on Render's private network.
+  - **Rehearsed before deploying:** both images run in Production against PostgreSQL 17 with the Blueprint's settings, behind simulated forwarded headers.
+- **Reason:** the demo must be reachable by an interviewer at no cost, and run the same images that CI builds and tests.
+- **Known limits of the free plans:**
+  - A service sleeps after 15 minutes without traffic, and waking takes about a minute.
+  - The jobs run only while the API is awake; reconciliation catches up on the days it missed.
+  - A restart signs people out of the panel (D-044).
+  - Every anonymous panel sign-in counts against the panel's address in the API's per-IP limit (D-039).
+- **Rejected alternatives:**
+  - **Deploying `develop`:** every merge would go live without a release.
+  - **Azure App Service with SQL Server:** the target engine, but without a lasting free plan.
+- **Follow-ups:** check how many proxies append to `X-Forwarded-For` on Render (D-044); the demo's live addresses in the README.
