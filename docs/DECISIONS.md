@@ -58,7 +58,7 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 
 - **Status:** Accepted · 2026-12-13
 - **Decision:** on every push to `main`, release-please opens or updates a `chore(main): release X.Y.Z` PR with the SemVer bump and `CHANGELOG.md` computed from Conventional Commits. Merging it creates the `vX.Y.Z` tag and the GitHub Release.
-- **Configuration:** release type `simple` (`version.txt`), plus `Directory.Build.props` as an extra file, so the assemblies carry the release version. `bump-minor-pre-major`: while below 1.0.0, a breaking change bumps the minor version.
+- **Configuration:** release type `simple` (`version.txt`), plus `Directory.Build.props` as an extra file, so the assemblies carry the release version. `bump-minor-pre-major`: while below 1.0.0, a breaking change bumps the minor version. The first release is 0.1.0 (`initial-version`), and release-please works on `main` (`target-branch`), not on the default branch, `develop`.
 - **Rule:** never bump versions, edit `CHANGELOG.md` or create tags by hand.
 - **Token:** PRs opened with the default `GITHUB_TOKEN` do not trigger other workflows, so CI would not run on the release and back-merge PRs. A fine-grained PAT stored as `RELEASE_TOKEN` solves it; the workflow falls back to `GITHUB_TOKEN` without it.
 
