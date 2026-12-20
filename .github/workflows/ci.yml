@@ -40,3 +40,10 @@ jobs:
       - run: dotnet build --no-restore --configuration Release
       # Integration tests start SQL Server with Testcontainers: ubuntu runners ship with Docker.
       - run: dotnet test --no-build --configuration Release
+      # The integration tests again on PostgreSQL, the engine of the deployed demo (D-045).
+      - run: dotnet test --no-build --configuration Release --project tests/PaymentOrchestrator.IntegrationTests
+        env:
+          TEST_DATABASE_PROVIDER: Postgres
+      # The images used by Docker Compose and the deploy must keep building (D-015, D-039).
+      - run: docker build --file src/PaymentOrchestrator.Api/Dockerfile --tag payment-orchestrator-api:ci .
+      - run: docker build --file src/PaymentOrchestrator.Web/Dockerfile --tag payment-orchestrator-web:ci .

@@ -1,0 +1,130 @@
+using System.Globalization;
+using PaymentOrchestrator.Web.Api;
+
+namespace PaymentOrchestrator.Web;
+
+/// <summary>How the panel shows the API's values.</summary>
+public static class Display
+{
+    /// <summary>The largest amount <see cref="TryParseAmount"/> accepts: far above any payment, far below what a long holds in minor units.</summary>
+    public const decimal MaxAmount = 1_000_000_000_000m;
+
+    /// <summary>Every payment status, in lifecycle order, for the list's filter.</summary>
+    public static readonly IReadOnlyList<string> PaymentStatuses =
+        ["Pending", "Authorized", "Declined", "Failed", "Unknown", "Captured", "Voided", "Expired", "PartiallyRefunded", "Refunded"];
+
+    /// <summary>Minor units as an amount: 1050 USD is "10.50 USD". Both supported currencies have two decimals.</summary>
+    public static string Money(long minorUnits, string currency) =>
+        string.Create(CultureInfo.InvariantCulture, $"{minorUnits / 100m:N2} {currency}");
+
+    /// <summary>
+    /// An amount a person typed, such as "2.50" or "3", as minor units (250, 300): positive, with at most two
+    /// decimals, a point as the separator. False for anything else, so nothing is rounded silently.
+    /// </summary>
+    public static bool TryParseAmount(string? text, out long minorUnits)
+    {
+        minorUnits = 0;
+        if (!decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount)
+            || amount <= 0 || amount > MaxAmount || decimal.Round(amount, 2) != amount)
+        {
+            return false;
+        }
+
+        minorUnits = (long)(amount * 100);
+        return true;
+    }
+
+    /// <summary>Minor units as a form field holds them, the way <see cref="TryParseAmount"/> reads them back: 50000 is "500.00".</summary>
+    public static string AmountInput(long minorUnits) => (minorUnits / 100m).ToString("0.00", CultureInfo.InvariantCulture);
+
+    /// <summary>The discrepancy kinds, for the filter, each with what it means for the merchant (D-034).</summary>
+    public static IReadOnlyList<(string Kind, string Name, string Meaning)> DiscrepancyKinds { get; } =
+    [
+        ("MissingInOurRecords", "Not in our records", "The processor settled a capture or refund the orchestrator did not record."),
+        ("MissingInSettlement", "Not settled", "The orchestrator recorded a capture or refund the processor did not settle."),
+        ("AmountMismatch", "Different amount", "Both sides know the operation, with a different amount or currency."),
+        ("FeeMismatch", "Different fee", "The processor kept a different fee than its agreed rate."),
+        ("StatusMismatch", "Captured anyway", "The processor settled a capture of a payment the orchestrator has as not captured, such as voided."),
+    ];
+
+    /// <summary>A discrepancy kind as people read it; the code itself if it is a new one.</summary>
+    public static string DiscrepancyKind(string kind) =>
+        DiscrepancyKinds.FirstOrDefault(known => known.Kind == kind).Name ?? kind;
+
+    /// <summary>Minor units and a currency, or a dash when a side has nothing.</summary>
+    public static string MoneyOrNone(long? minorUnits, string? currency) =>
+        minorUnits is { } amount && currency is not null ? Money(amount, currency) : "—";
+
+    /// <summary>A processor's fee: "1.90 %", or "2.90 % + 250.00 ARS, 0.30 USD".</summary>
+    public static string Fee(Processor processor)
+    {
+        ArgumentNullException.ThrowIfNull(processor);
+        var percentage = string.Create(CultureInfo.InvariantCulture, $"{processor.FeeBasisPoints / 100m:0.00} %");
+        return processor.FixedFees.Count == 0
+            ? percentage
+            : percentage + " + " + string.Join(", ", processor.FixedFees.Select(fee => Money(fee.Amount, fee.Currency)));
+    }
+
+    public static string Time(DateTimeOffset time) =>
+        time.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
+
+    /// <summary>A day as a date field sends it, yyyy-MM-dd; an empty field is no day. False when it is not a date.</summary>
+    public static bool TryParseDay(string? value, out DateOnly? day)
+    {
+        day = null;
+        if (string.IsNullOrEmpty(value))
+        {
+            return true;
+        }
+
+        if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            return false;
+        }
+
+        day = parsed;
+        return true;
+    }
+
+    /// <summary>A rate from 0 to 1 as a percentage, "87.5 %"; a dash when there is none.</summary>
+    public static string Rate(decimal? rate) =>
+        rate is { } value ? string.Create(CultureInfo.InvariantCulture, $"{value * 100:0.0} %") : "—";
+
+    /// <summary>Milliseconds, "120 ms" or "2.5 s"; a dash when there are none.</summary>
+    public static string Latency(long? milliseconds) => milliseconds switch
+    {
+        null => "—",
+        < 1000 => string.Create(CultureInfo.InvariantCulture, $"{milliseconds} ms"),
+        _ => string.Create(CultureInfo.InvariantCulture, $"{milliseconds / 1000m:0.#} s"),
+    };
+
+    public static string Day(DateOnly? day) => day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
+
+    /// <summary>What to tell the person when the API refused or could not answer: by the problem's code first.</summary>
+    public static string Error<T>(ApiResult<T> result)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return (result.Error, result.Code) switch
+        {
+            (_, "account.email_taken") => "That email already has an account. Sign in instead.",
+            (_, "payment.refund_exceeds_captured_amount") => "That is more than what is left to refund.",
+            (_, "payment.invalid_transition") => "This payment cannot be refunded in its current status. Reload the page.",
+            (_, "idempotency.key_in_use") => "This refund is still being processed. Try again in a moment: the same refund will not happen twice.",
+            (_, "idempotency.key_reused") => "This form already made a refund, listed below. Check it before refunding more: sending the form again makes a new refund.",
+            (_, "processor_unavailable") => "The processor did not confirm the refund. Try again: the same refund will not happen twice.",
+            (_, "routing.invalid_processors") => "Each rule needs 1 to 5 different processors.",
+            (_, "routing.invalid_amount_range") => "The minimum must not be more than the maximum.",
+            (_, "routing.amount_range_needs_currency") => "An amount range needs a currency.",
+            (_, "routing.too_many_rules") => "At most 20 rules.",
+            (_, "routing.unknown_processor") => "One of the processors no longer exists. Reload the page.",
+            (_, "routing.processor_does_not_accept_currency") => "A processor does not accept its rule's currency.",
+            (_, "concurrency_conflict") => "The payment changed at the same moment. Reload the page and try again.",
+            (ApiError.Unauthorized, _) => "The email or the password is wrong.",
+            (ApiError.TooManyRequests, _) => "Too many attempts. Wait a minute and try again.",
+            (ApiError.Invalid, _) => "Check the fields and try again.",
+            (ApiError.NotFound, _) => "That payment does not exist.",
+            _ => "The service is not available right now. Try again in a moment.",
+        };
+    }
+}

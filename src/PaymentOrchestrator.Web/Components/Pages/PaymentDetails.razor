@@ -1,0 +1,279 @@
+@page "/payments/{Id:guid}"
+@attribute [Authorize]
+@using System.Globalization
+@inject PanelApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Payment · Payment Orchestrator</PageTitle>
+
+<p><a href="payments">← Payments</a></p>
+
+@if (payment is null)
+{
+    <h1>Payment</h1>
+    <p class="error" role="alert">@error</p>
+}
+else
+{
+    <h1>
+        @Display.Money(payment.Amount, payment.Currency)
+        <span class="status status-@payment.Status.ToLowerInvariant()">@payment.Status</span>
+    </h1>
+
+    @if (refunded is not null)
+    {
+        <p class="notice" role="status">Refunded @Display.Money(refunded.Amount, refunded.Currency).</p>
+    }
+
+    <dl class="facts">
+        <dt>Id</dt>
+        <dd><code>@payment.Id</code></dd>
+        @if (payment.StatusReason is not null)
+        {
+            <dt>Reason</dt>
+            <dd>@payment.StatusReason</dd>
+        }
+        <dt>Processor</dt>
+        <dd>@(payment.Processor ?? "None accepted it")</dd>
+        <dt>Payment method</dt>
+        <dd><code>@payment.PaymentMethodToken</code></dd>
+        <dt>Refunded</dt>
+        <dd>@Display.Money(payment.RefundedAmount, payment.Currency)</dd>
+        <dt>Created</dt>
+        <dd>@Display.Time(payment.CreatedAt)</dd>
+        @if (payment.AuthorizedAt is { } authorizedAt)
+        {
+            <dt>Authorized</dt>
+            <dd>@Display.Time(authorizedAt)</dd>
+        }
+        @if (payment.Status == "Authorized" && payment.AuthorizationExpiresAt is { } expiresAt)
+        {
+            <dt>Authorization expires</dt>
+            <dd>@Display.Time(expiresAt)</dd>
+        }
+        @if (payment.CapturedAt is { } capturedAt)
+        {
+            <dt>Captured</dt>
+            <dd>@Display.Time(capturedAt)</dd>
+        }
+    </dl>
+
+    <h2>Refund</h2>
+    @if (payment.IsRefundable)
+    {
+        @if (refundError is not null)
+        {
+            <p class="error" role="alert">@refundError</p>
+        }
+
+        <EditForm Model="Input" FormName="refund" OnValidSubmit="RefundAsync" method="post" class="card">
+            <DataAnnotationsValidator />
+            @* Made once with the form and sent with it: submitting the same form twice refunds once (D-040). *@
+            <InputText type="hidden" @bind-Value="Input.IdempotencyKey" />
+            <label>
+                Amount (@payment.Currency, at most @Display.Money(payment.LeftToRefund, payment.Currency))
+                <InputText @bind-Value="Input.Amount" inputmode="decimal" placeholder="2.50" autocomplete="off" readonly="@retrying" />
+            </label>
+            @if (retrying)
+            {
+                <p class="hint">The amount stays as it was: trying again is the same refund, so it cannot happen twice.</p>
+            }
+            <ValidationMessage For="() => Input.Amount" />
+            <button type="submit">Refund</button>
+        </EditForm>
+    }
+    else
+    {
+        <p class="empty">Only a captured payment with something left to refund can be refunded.</p>
+    }
+
+    <h2>Refunds</h2>
+    @if (payment.Refunds.Count == 0)
+    {
+        <p class="empty">No refunds.</p>
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">Refunded (UTC)</th>
+                    <th scope="col">Amount</th>
+                    <th scope="col">Id</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var refund in payment.Refunds)
+                {
+                    <tr data-refund-id="@refund.Id">
+                        <td>@Display.Time(refund.CreatedAt)</td>
+                        <td class="amount">@Display.Money(refund.Amount, refund.Currency)</td>
+                        <td><code>@refund.Id</code></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <h2>Attempts</h2>
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">#</th>
+                <th scope="col">Processor</th>
+                <th scope="col">Outcome</th>
+                <th scope="col">Started (UTC)</th>
+                <th scope="col">Duration</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var attempt in payment.Attempts)
+            {
+                <tr>
+                    <td>@attempt.Number</td>
+                    <td>@attempt.Processor</td>
+                    <td>
+                        @(attempt.Outcome ?? "No answer yet")
+                        @if (attempt.Reason is not null)
+                        {
+                            <small>@attempt.Reason</small>
+                        }
+                    </td>
+                    <td>@Display.Time(attempt.StartedAt)</td>
+                    <td class="amount">@(attempt.DurationMs is { } ms ? $"{ms.ToString(CultureInfo.InvariantCulture)} ms" : "")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <h2>Events</h2>
+    @if (events is null)
+    {
+        <p class="error">@Display.Error(ApiResult<List<PaymentEvent>>.Failure(ApiError.Unavailable))</p>
+    }
+    else
+    {
+        <ol class="events">
+            @foreach (var paymentEvent in events)
+            {
+                <li value="@paymentEvent.Number"><code>@paymentEvent.Type</code> · @Display.Time(paymentEvent.OccurredAt)</li>
+            }
+        </ol>
+    }
+}
+
+@code {
+    private PaymentDetail? payment;
+    private List<PaymentEvent>? events;
+    private PaymentRefund? refunded;
+    private string? error;
+    private string? refundError;
+    private bool retrying;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private RefundInput Input { get; set; } = default!;
+
+    // After a refund, the page is opened again with its id: a reload shows the result, never sends the form again.
+    [SupplyParameterFromQuery(Name = "refunded")]
+    private Guid? RefundedParameter { get; set; }
+
+    // Runs on every request, a form post included, before the form is handled.
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new() { IdempotencyKey = NewKey() };
+
+        var accessToken = await PanelSession.AccessTokenAsync(HttpContext);
+        var found = accessToken is null
+            ? ApiResult<PaymentDetail>.Failure(ApiError.Unauthorized)
+            : await Api.GetPaymentAsync(accessToken, Id, HttpContext.RequestAborted);
+        if (found.Error is ApiError.Unauthorized)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        if (found.Value is null)
+        {
+            if (found.Error is ApiError.NotFound)
+            {
+                // Not one of the merchant's, or no such payment: the same 404 page, so ids reveal nothing.
+                Navigation.NotFound();
+                return;
+            }
+
+            error = Display.Error(found);
+            return;
+        }
+
+        payment = found.Value;
+        refunded = payment.Refunds.FirstOrDefault(refund => refund.Id == RefundedParameter);
+        events = (await Api.GetEventsAsync(accessToken!, Id, HttpContext.RequestAborted)).Value;
+    }
+
+    private async Task RefundAsync()
+    {
+        if (payment is null)
+        {
+            return;
+        }
+
+        if (!Display.TryParseAmount(Input.Amount, out var amount))
+        {
+            refundError = "Enter an amount such as 2.50: more than zero, with at most two decimals.";
+            return;
+        }
+
+        if (!Guid.TryParse(Input.IdempotencyKey, CultureInfo.InvariantCulture, out _))
+        {
+            Input.IdempotencyKey = NewKey();
+            refundError = "The form expired. Enter the amount again.";
+            return;
+        }
+
+        var accessToken = await PanelSession.AccessTokenAsync(HttpContext);
+        var result = await Api.RefundAsync(accessToken!, Id, new RefundRequest(amount, payment.Currency), Input.IdempotencyKey, HttpContext.RequestAborted);
+        if (result.Value is { } refund)
+        {
+            Navigation.NavigateTo($"/payments/{Id}?refunded={refund.Id}");
+            return;
+        }
+
+        if (result.Error is ApiError.Unauthorized)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        refundError = Display.Error(result);
+
+        // The API saves the key only with a refund, so after a refusal the form can be sent again with another
+        // amount. But with no answer, or a processor that did not confirm, the refund may have happened: the
+        // next try must be the same request, same key and same amount, so it happens once (D-040).
+        retrying = result.Error is ApiError.Unavailable || result.Code == "idempotency.key_in_use";
+
+        // The key already made a refund with another amount (the form was sent again after it): that refund is
+        // done and listed below. Another amount is another refund, so it needs a key of its own.
+        if (result.Code == "idempotency.key_reused")
+        {
+            Input.IdempotencyKey = NewKey();
+        }
+    }
+
+    private static string NewKey() => Guid.NewGuid().ToString("D", CultureInfo.InvariantCulture);
+
+    private sealed class RefundInput
+    {
+        [Required(ErrorMessage = "Enter the amount to refund.")]
+        [StringLength(20)]
+        public string Amount { get; set; } = string.Empty;
+
+        [Required, StringLength(36)]
+        public string IdempotencyKey { get; set; } = string.Empty;
+    }
+}

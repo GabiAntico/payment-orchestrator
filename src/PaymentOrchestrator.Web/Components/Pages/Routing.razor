@@ -1,0 +1,303 @@
+@page "/routing"
+@attribute [Authorize]
+@using PaymentOrchestrator.Web.Routing
+@inject PanelApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Routing · Payment Orchestrator</PageTitle>
+
+<h1>Routing</h1>
+<p class="hint">
+    Rules are checked from the top: the first one that matches a payment chooses its processors, tried in order
+    when one fails. A payment that no rule matches goes to the cheapest processor that accepts its currency.
+</p>
+
+@if (Saved && savedNow is null && errors.Count == 0)
+{
+    <p class="notice" role="status">Rules saved. New payments follow them.</p>
+}
+
+@if (processors is null)
+{
+    <p class="error" role="alert">@error</p>
+}
+else
+{
+    @if (savedNow is not null)
+    {
+        <div class="conflict" role="alert">
+            <p>
+                Someone saved other rules while you were editing these, so yours were not saved: they are still in the
+                form below. These are the rules saved now. Save again to replace them with yours, or
+                <a href="routing">start from these</a>.
+            </p>
+            @if (savedNow.Rules.Count == 0)
+            {
+                <p>No rules: every payment goes to the cheapest processor that accepts its currency.</p>
+            }
+            else
+            {
+                <ol class="saved-rules">
+                    @foreach (var rule in savedNow.Rules)
+                    {
+                        <li>@Describe(rule)</li>
+                    }
+                </ol>
+            }
+        </div>
+    }
+
+    @if (errors.Count > 0)
+    {
+        <ul class="error" role="alert">
+            @foreach (var problem in errors)
+            {
+                <li>@problem</li>
+            }
+        </ul>
+    }
+
+    <form method="post" @formname="routing" @onsubmit="HandleAsync" class="card wide">
+        <AntiforgeryToken />
+        <input type="hidden" name="Input.ETag" value="@Input.ETag" />
+        @* Enter in a field presses the form's first button: let that be Save, not "Up". *@
+        <button type="submit" name="Input.Action" value="save" class="default-action" tabindex="-1" aria-hidden="true">Save rules</button>
+
+        @if (Input.Rules.Count == 0)
+        {
+            <p>No rules: every payment goes to the cheapest processor that accepts its currency.</p>
+        }
+        else
+        {
+            <table class="rules">
+                <thead>
+                    <tr><th>#</th><th>Currency</th><th>From</th><th>Up to</th><th>Processors, in order</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < Input.Rules.Count; i++)
+                    {
+                        var index = i;
+                        var rule = Input.Rules[index];
+                        var number = index + 1;
+                        <tr data-rule="@number">
+                            <td>@number</td>
+                            <td>
+                                <select name="@Field(index, "Currency")" aria-label="Rule @number currency">
+                                    <option value="" selected="@string.IsNullOrEmpty(rule.Currency)">Any</option>
+                                    @foreach (var currency in currencies)
+                                    {
+                                        <option value="@currency" selected="@(rule.Currency == currency)">@currency</option>
+                                    }
+                                </select>
+                            </td>
+                            <td><input name="@Field(index, "MinAmount")" value="@rule.MinAmount" inputmode="decimal" maxlength="20" size="10" placeholder="any" aria-label="Rule @number minimum amount" /></td>
+                            <td><input name="@Field(index, "MaxAmount")" value="@rule.MaxAmount" inputmode="decimal" maxlength="20" size="10" placeholder="any" aria-label="Rule @number maximum amount" /></td>
+                            <td class="slots">
+                                @for (var s = 0; s < rule.Processors.Count; s++)
+                                {
+                                    var slot = s;
+                                    var chosen = rule.Processors[slot];
+                                    <select name="@Field(index, $"Processors[{slot}]")" aria-label="Rule @number processor @(slot + 1)">
+                                        <option value="" selected="@string.IsNullOrEmpty(chosen)">—</option>
+                                        @foreach (var processor in processors)
+                                        {
+                                            <option value="@processor.Name" selected="@(chosen == processor.Name)">@processor.Name</option>
+                                        }
+                                        @if (!string.IsNullOrEmpty(chosen) && processors.All(processor => processor.Name != chosen))
+                                        {
+                                            <option value="@chosen" selected>@chosen (not available)</option>
+                                        }
+                                    </select>
+                                }
+                            </td>
+                            <td class="actions">
+                                <button type="submit" name="Input.Action" value="@($"up-{index}")" class="link" disabled="@(index == 0)" aria-label="Move rule @number up">Up</button>
+                                <button type="submit" name="Input.Action" value="@($"down-{index}")" class="link" disabled="@(index == Input.Rules.Count - 1)" aria-label="Move rule @number down">Down</button>
+                                <button type="submit" name="Input.Action" value="@($"remove-{index}")" class="link" aria-label="Remove rule @number">Remove</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        <p class="buttons">
+            <button type="submit" name="Input.Action" value="add" class="secondary" disabled="@(Input.Rules.Count >= RoutingForm.MaxRules)">Add a rule</button>
+            <button type="submit" name="Input.Action" value="save">Save rules</button>
+            <a href="routing">Discard changes</a>
+        </p>
+        @if (updatedAt is { } lastSaved)
+        {
+            <p class="hint">Last saved @Display.Time(lastSaved).</p>
+        }
+    </form>
+
+    <h2>Processors</h2>
+    <table class="processors">
+        <thead>
+            <tr><th>Name</th><th>Currencies</th><th>Fee</th><th>Circuit</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var processor in processors)
+            {
+                <tr data-processor="@processor.Name">
+                    <td><code>@processor.Name</code></td>
+                    <td>@string.Join(", ", processor.Currencies)</td>
+                    <td>@Display.Fee(processor)</td>
+                    <td><span class="circuit circuit-@processor.Circuit.ToLowerInvariant()">@processor.Circuit</span></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p class="hint">An open circuit means the processor kept failing: payments skip it for a while, then try it again.</p>
+}
+
+@code {
+    private List<Processor>? processors;
+    private List<string> currencies = [];
+    private RoutingRules? savedNow;
+    private DateTimeOffset? updatedAt;
+    private List<string> errors = [];
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private RoutingInput Input { get; set; } = default!;
+
+    // After a save, the page is opened again: a reload shows the saved rules, never sends the form again.
+    [SupplyParameterFromQuery(Name = "saved")]
+    private bool Saved { get; set; }
+
+    // One slot per processor, up to what a rule can hold.
+    private int Slots => Math.Clamp(processors?.Count ?? 1, 1, RoutingForm.MaxProcessors);
+
+    // Runs on every request, a form post included, before the form is handled.
+    protected override async Task OnInitializedAsync()
+    {
+        var accessToken = await PanelSession.AccessTokenAsync(HttpContext);
+        if (accessToken is null)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        var found = await Api.GetProcessorsAsync(accessToken, HttpContext.RequestAborted);
+        if (found.Error is ApiError.Unauthorized)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        if (found.Value is null)
+        {
+            error = Display.Error(found);
+            return;
+        }
+
+        if (Input is null)
+        {
+            // Opening the page: the form starts from the saved rules and remembers their revision (D-041).
+            var rules = await Api.GetRoutingRulesAsync(accessToken, HttpContext.RequestAborted);
+            if (rules.Value is null)
+            {
+                error = Display.Error(rules);
+                return;
+            }
+
+            Input = new RoutingInput { ETag = rules.Value.ETag, Rules = RoutingForm.From(rules.Value.Rules, Math.Clamp(found.Value.Count, 1, RoutingForm.MaxProcessors)) };
+            updatedAt = rules.Value.UpdatedAt;
+        }
+
+        processors = found.Value;
+        currencies = [.. processors.SelectMany(processor => processor.Currencies).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+    }
+
+    private async Task HandleAsync()
+    {
+        if (processors is null)
+        {
+            return;
+        }
+
+        // Add, move or remove: the page answers with the edited rules, nothing is saved yet.
+        if (RoutingForm.TryApply(Input.Action, Input.Rules, Slots))
+        {
+            return;
+        }
+
+        if (!RoutingForm.TryBuild(Input.Rules, processors, out var rules, out errors))
+        {
+            return;
+        }
+
+        // Saving without the revision the form started from could undo someone else's change.
+        if (string.IsNullOrEmpty(Input.ETag))
+        {
+            errors = ["The form expired. Reload the page and make your changes again."];
+            return;
+        }
+
+        var accessToken = await PanelSession.AccessTokenAsync(HttpContext);
+        var result = await Api.ReplaceRoutingRulesAsync(accessToken!, rules, Input.ETag, HttpContext.RequestAborted);
+        if (result.Value is not null)
+        {
+            Navigation.NavigateTo("/routing?saved=true");
+            return;
+        }
+
+        if (result.Error is ApiError.Unauthorized)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        if (result.Error is ApiError.Stale || result.Code == "concurrency_conflict")
+        {
+            // Someone else saved first. Show what they saved, keep this person's edit, and let the next save
+            // knowingly replace theirs: the form now holds their revision.
+            var current = await Api.GetRoutingRulesAsync(accessToken!, HttpContext.RequestAborted);
+            if (current.Value is { } now)
+            {
+                savedNow = now;
+                Input.ETag = now.ETag;
+                return;
+            }
+
+            errors = [Display.Error(current)];
+            return;
+        }
+
+        errors = [Display.Error(result)];
+    }
+
+    private static string Field(int index, string property) => $"Input.Rules[{index}].{property}";
+
+    private static string Describe(RoutingRule rule)
+    {
+        var amounts = (rule.MinAmount, rule.MaxAmount) switch
+        {
+            (null, null) => string.Empty,
+            ({ } min, null) => $" from {Display.AmountInput(min)}",
+            (null, { } max) => $" up to {Display.AmountInput(max)}",
+            ({ } min, { } max) => $" from {Display.AmountInput(min)} up to {Display.AmountInput(max)}",
+        };
+        return $"{rule.Currency ?? "Any currency"}{amounts}: {string.Join(", then ", rule.Processors)}";
+    }
+
+    private sealed class RoutingInput
+    {
+        public string? ETag { get; set; }
+
+        /// <summary>The button pressed: save, add, or up-, down-, remove- and a rule's index.</summary>
+        public string? Action { get; set; }
+
+        // A post with no rules leaves the list null, not empty.
+        public List<RuleInput> Rules
+        {
+            get => field ??= [];
+            set;
+        }
+    }
+}

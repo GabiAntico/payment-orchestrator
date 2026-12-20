@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PaymentOrchestrator.Domain\PaymentOrchestrator.Domain.csproj" />
+    <ProjectReference Include="..\..\src\PaymentOrchestrator.Application\PaymentOrchestrator.Application.csproj" />
+    <ProjectReference Include="..\..\src\PaymentOrchestrator.Infrastructure\PaymentOrchestrator.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\PaymentOrchestrator.Api\PaymentOrchestrator.Api.csproj" />
+    <!-- Aliased: the panel has a Program class of its own, like the API (D-039). -->
+    <ProjectReference Include="..\..\src\PaymentOrchestrator.Web\PaymentOrchestrator.Web.csproj" Aliases="web" />
+  </ItemGroup>
+
+</Project>

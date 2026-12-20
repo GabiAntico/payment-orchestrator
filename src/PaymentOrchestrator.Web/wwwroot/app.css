@@ -1,0 +1,281 @@
+:root {
+    color-scheme: light;
+    --ink: #1b1f24;
+    --muted: #5b6573;
+    --line: #d8dde3;
+    --surface: #ffffff;
+    --background: #f5f7f9;
+    --accent: #1f5fbf;
+    --danger: #b3261e;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: var(--background);
+}
+
+body {
+    margin: 0;
+}
+
+a {
+    color: var(--accent);
+}
+
+h1:focus {
+    outline: none;
+}
+
+.top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 1.5rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+}
+
+.top nav {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.top form {
+    margin: 0;
+}
+
+.brand {
+    font-weight: 600;
+    color: var(--ink);
+    text-decoration: none;
+}
+
+.who {
+    color: var(--muted);
+}
+
+main {
+    max-width: 72rem;
+    margin: 0 auto;
+    padding: 1.5rem;
+}
+
+.card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    max-width: 28rem;
+    padding: 1.25rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+}
+
+label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.9rem;
+}
+
+input,
+select,
+button {
+    font: inherit;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 0.375rem;
+}
+
+button {
+    color: #fff;
+    background: var(--accent);
+    border-color: var(--accent);
+    cursor: pointer;
+}
+
+button.link {
+    padding: 0;
+    color: var(--accent);
+    background: none;
+    border: none;
+    text-decoration: underline;
+}
+
+.error,
+.validation-message {
+    color: var(--danger);
+}
+
+.invalid {
+    outline: 1px solid var(--danger);
+}
+
+.filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--surface);
+    border: 1px solid var(--line);
+}
+
+th,
+td {
+    padding: 0.5rem 0.75rem;
+    text-align: left;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+}
+
+th {
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+
+td small {
+    display: block;
+    color: var(--muted);
+}
+
+.amount {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.status {
+    font-weight: 600;
+}
+
+.status-declined,
+.status-failed,
+.status-expired {
+    color: var(--danger);
+}
+
+.pages {
+    display: flex;
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+code {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 0.85em;
+    word-break: break-all;
+}
+
+.notice {
+    padding: 0.6rem 0.9rem;
+    color: #0f5132;
+    background: #e8f5ee;
+    border: 1px solid #b7dfc8;
+    border-radius: 0.375rem;
+}
+
+.facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.4rem 1.5rem;
+    margin: 0 0 1.5rem;
+}
+
+.facts dt {
+    color: var(--muted);
+}
+
+.facts dd {
+    margin: 0;
+}
+
+h2 {
+    margin-top: 2rem;
+    font-size: 1.15rem;
+}
+
+.events {
+    padding-left: 1.5rem;
+    line-height: 1.8;
+}
+
+.hint {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+
+input[readonly] {
+    background: var(--background);
+}
+
+.card.wide {
+    max-width: none;
+}
+
+button.secondary {
+    color: var(--accent);
+    background: var(--surface);
+}
+
+button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0;
+}
+
+/* The form's default button for Enter: out of sight and out of the tab order, but still pressed. */
+.default-action {
+    position: absolute;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+.rules .slots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.rules .actions {
+    white-space: nowrap;
+}
+
+.rules .actions button + button {
+    margin-left: 0.6rem;
+}
+
+.conflict {
+    margin-bottom: 1rem;
+    padding: 0.6rem 0.9rem;
+    border: 1px solid var(--danger);
+    border-radius: 0.375rem;
+}
+
+.circuit-open {
+    color: var(--danger);
+    font-weight: 600;
+}
+
+.metrics td,
+.metrics th {
+    white-space: nowrap;
+}
+
+main:has(.metrics) {
+    max-width: 90rem;
+}

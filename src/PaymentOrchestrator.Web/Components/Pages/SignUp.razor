@@ -1,0 +1,106 @@
+@page "/sign-up"
+@inject PanelApiClient Api
+
+<PageTitle>Sign up · Payment Orchestrator</PageTitle>
+
+@if (signedUp is not null)
+{
+    <h1>Your account is ready</h1>
+    <div class="card">
+        <p>This is your merchant's API key, for your own systems to call the API:</p>
+        <p><code id="api-key">@signedUp.ApiKey</code></p>
+        <p><strong>Copy it now and keep it safe: it is not shown again.</strong> You do not need it to use this panel.</p>
+        @if (signedIn)
+        {
+            <p><a href="payments">Go to your payments</a></p>
+        }
+        else
+        {
+            <p>Your account exists, but signing in failed: <a href="sign-in">sign in</a> with your email and password.</p>
+        }
+    </div>
+}
+else
+{
+    <h1>Sign up</h1>
+
+    @if (error is not null)
+    {
+        <p class="error" role="alert">@error</p>
+    }
+
+    <EditForm Model="Input" FormName="sign-up" OnValidSubmit="SignUpAsync" OnInvalidSubmit="ClearPassword" method="post" class="card">
+        <DataAnnotationsValidator />
+        <label>
+            Business name
+            <InputText @bind-Value="Input.MerchantName" autocomplete="organization" />
+        </label>
+        <ValidationMessage For="() => Input.MerchantName" />
+        <label>
+            Email
+            <InputText @bind-Value="Input.Email" type="email" autocomplete="username" />
+        </label>
+        <ValidationMessage For="() => Input.Email" />
+        <label>
+            Password <small>(12 to 128 characters)</small>
+            <InputText @bind-Value="Input.Password" type="password" autocomplete="new-password" />
+        </label>
+        <ValidationMessage For="() => Input.Password" />
+        <button type="submit">Create account</button>
+    </EditForm>
+
+    <p>Already have an account? <a href="sign-in">Sign in</a>.</p>
+}
+
+@code {
+    private string? error;
+    private SignedUp? signedUp;
+    private bool signedIn;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private SignUpInput Input { get; set; } = default!;
+
+    protected override void OnInitialized() => Input ??= new();
+
+    // Never send the password back in the page.
+    private void ClearPassword() => Input!.Password = string.Empty;
+
+    private async Task SignUpAsync()
+    {
+        var input = Input!;
+        var password = input.Password;
+        // Never send the password back in the page.
+        input.Password = string.Empty;
+
+        var result = await Api.SignUpAsync(new SignUpRequest(input.MerchantName, input.Email, password), HttpContext.RequestAborted);
+        if (result.Value is null)
+        {
+            error = Display.Error(result);
+            return;
+        }
+
+        // The key is shown on this page, once: there is no redirect that could lose it.
+        signedUp = result.Value;
+        var token = await Api.SignInAsync(new TokenRequest(input.Email, password), HttpContext.RequestAborted);
+        if (token.Value is not null)
+        {
+            await PanelSession.SignInAsync(HttpContext, token.Value);
+            signedIn = true;
+        }
+    }
+
+    private sealed class SignUpInput
+    {
+        [Required, StringLength(100)]
+        public string MerchantName { get; set; } = string.Empty;
+
+        [Required, EmailAddress, StringLength(254)]
+        public string Email { get; set; } = string.Empty;
+
+        [Required, StringLength(128, MinimumLength = 12)]
+        public string Password { get; set; } = string.Empty;
+    }
+}

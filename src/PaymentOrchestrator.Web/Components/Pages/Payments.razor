@@ -1,0 +1,181 @@
+@page "/payments"
+@attribute [Authorize]
+@using System.Globalization
+@using Microsoft.Extensions.Options
+@inject PanelApiClient Api
+@inject IOptions<PanelApiOptions> Options
+@inject NavigationManager Navigation
+
+<PageTitle>Payments · Payment Orchestrator</PageTitle>
+
+<h1>Payments</h1>
+
+@* A GET form: the filters live in the URL, so a filtered list can be bookmarked and shared. *@
+<form method="get" class="filters">
+    <label>
+        Status
+        <select name="status">
+            <option value="">Any</option>
+            @foreach (var status in Display.PaymentStatuses)
+            {
+                <option value="@status" selected="@(status == query?.Status)">@status</option>
+            }
+        </select>
+    </label>
+    <label>
+        From
+        <input type="date" name="from" value="@Display.Day(query?.From)" />
+    </label>
+    <label>
+        To
+        <input type="date" name="to" value="@Display.Day(query?.To)" />
+    </label>
+    <button type="submit">Filter</button>
+    <a href="payments">Clear</a>
+</form>
+
+@if (error is not null)
+{
+    <p class="error" role="alert">@error</p>
+}
+else if (page is { Items.Count: 0 })
+{
+    <p class="empty">@(IsFiltered ? "No payments match these filters." : "No payments yet. Create one with your API key: POST /api/v1/payments.")</p>
+}
+else if (page is not null)
+{
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Created (UTC)</th>
+                <th scope="col">Amount</th>
+                <th scope="col">Status</th>
+                <th scope="col">Refunded</th>
+                <th scope="col">Processor</th>
+                <th scope="col">Id</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var payment in page.Items)
+            {
+                <tr data-payment-id="@payment.Id">
+                    <td>@Display.Time(payment.CreatedAt)</td>
+                    <td class="amount">@Display.Money(payment.Amount, payment.Currency)</td>
+                    <td>
+                        <span class="status status-@payment.Status.ToLowerInvariant()">@payment.Status</span>
+                        @if (payment.StatusReason is not null)
+                        {
+                            <small>@payment.StatusReason</small>
+                        }
+                    </td>
+                    <td class="amount">@(payment.RefundedAmount > 0 ? Display.Money(payment.RefundedAmount, payment.Currency) : "")</td>
+                    <td>@payment.Processor</td>
+                    <td><a href="payments/@payment.Id"><code>@payment.Id</code></a></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <nav class="pages">
+        @if (query?.After is not null)
+        {
+            <a href="@PageLink(null)">First page</a>
+        }
+        @if (page.NextAfter is { } nextAfter)
+        {
+            <a href="@PageLink(nextAfter)" rel="next">Next page</a>
+        }
+    </nav>
+}
+
+@code {
+    private PaymentQuery? query;
+    private PaymentPage? page;
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "status")]
+    private string? StatusParameter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "from")]
+    private string? FromParameter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "to")]
+    private string? ToParameter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "after")]
+    private string? AfterParameter { get; set; }
+
+    private bool IsFiltered => query is { Status: not null } or { From: not null } or { To: not null };
+
+    protected override async Task OnInitializedAsync()
+    {
+        query = ParseQuery();
+        if (query is null)
+        {
+            error = "Check the filters: an unknown status, or a day that is not a date.";
+            return;
+        }
+
+        if (query.From > query.To)
+        {
+            error = "The first day cannot be after the last one.";
+            return;
+        }
+
+        var accessToken = await PanelSession.AccessTokenAsync(HttpContext);
+        var result = accessToken is null
+            ? ApiResult<PaymentPage>.Failure(ApiError.Unauthorized)
+            : await Api.ListPaymentsAsync(accessToken, query, Options.Value.PageSize, HttpContext.RequestAborted);
+        if (result.Error is ApiError.Unauthorized)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        page = result.Value;
+        error = page is null ? Display.Error(result) : null;
+    }
+
+    // Null if a filter cannot be read. Empty fields, as the filter form sends them, filter nothing.
+    private PaymentQuery? ParseQuery()
+    {
+        var status = string.IsNullOrEmpty(StatusParameter) ? null : StatusParameter;
+        if (status is not null && !Display.PaymentStatuses.Contains(status))
+        {
+            return null;
+        }
+
+        if (!Display.TryParseDay(FromParameter, out var from) || !Display.TryParseDay(ToParameter, out var to))
+        {
+            return null;
+        }
+
+        Guid? after = null;
+        if (!string.IsNullOrEmpty(AfterParameter))
+        {
+            if (!Guid.TryParse(AfterParameter, CultureInfo.InvariantCulture, out var cursor))
+            {
+                return null;
+            }
+
+            after = cursor;
+        }
+
+        return new PaymentQuery(status, from, to, after);
+    }
+
+    // This page with the same filters, from the given payment on.
+    private string PageLink(Guid? after) =>
+        Navigation.GetUriWithQueryParameters(
+            Navigation.Uri,
+            new Dictionary<string, object?>
+            {
+                ["status"] = query?.Status,
+                ["from"] = query?.From is { } from ? Display.Day(from) : null,
+                ["to"] = query?.To is { } to ? Display.Day(to) : null,
+                ["after"] = after?.ToString(),
+            });
+}

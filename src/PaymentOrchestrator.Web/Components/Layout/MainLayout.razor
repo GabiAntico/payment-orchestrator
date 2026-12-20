@@ -1,0 +1,29 @@
+@inherits LayoutComponentBase
+
+<header class="top">
+    <a class="brand" href="payments">Payment Orchestrator</a>
+    <nav>
+        <AuthorizeView>
+            <Authorized>
+                <a href="payments">Payments</a>
+                <a href="routing">Routing</a>
+                <a href="metrics">Metrics</a>
+                <a href="reconciliation">Reconciliation</a>
+                <span class="who">@context.User.Identity?.Name</span>
+                @* A post with the antiforgery token, never a link: another site cannot sign a person out. *@
+                <form method="post" action="sign-out">
+                    <AntiforgeryToken />
+                    <button type="submit" class="link">Sign out</button>
+                </form>
+            </Authorized>
+            <NotAuthorized>
+                <a href="sign-in">Sign in</a>
+                <a href="sign-up">Sign up</a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </nav>
+</header>
+
+<main>
+    @Body
+</main>

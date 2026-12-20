@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <!-- In static rendering, NavigateTo answers with a redirect instead of throwing to stop the component. -->
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+  </PropertyGroup>
+
+  <!-- The panel is a client of the API over HTTP (D-039): it references none of the API's projects. -->
+
+</Project>
