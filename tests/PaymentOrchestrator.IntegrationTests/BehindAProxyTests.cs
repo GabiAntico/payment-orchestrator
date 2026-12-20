@@ -33,8 +33,8 @@ public class BehindAProxyTests(ApiFactory factory)
     [Fact]
     public async Task With_two_proxies_the_client_is_the_address_the_first_one_saw()
     {
-        // As on Render: a content delivery network and the platform's load balancer both append, so the header ends
-        // with the client and then the network's edge, which changes from one request to the next.
+        // Two proxies append, so the header ends with the client and then the first proxy, which can change from one
+        // request to the next. (Render has three, D-044; the rule is the same.)
         await using var api = Api(trustProxy: true, proxyHops: 2);
         var client = api.CreateClient();
 
