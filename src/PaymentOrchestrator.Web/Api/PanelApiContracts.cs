@@ -98,6 +98,29 @@ public sealed record ProcessorMetrics(
 /// <summary>Answers that took more than <paramref name="OverMs"/> and at most <paramref name="UpToMs"/> (no limit when null).</summary>
 public sealed record LatencyBucket(long OverMs, long? UpToMs, long Count);
 
+/// <summary>A difference between a processor's settlement file and the orchestrator's records, about one payment (D-034).</summary>
+public sealed record Discrepancy(
+    Guid Id,
+    Guid PaymentId,
+    string Processor,
+    DateOnly Day,
+    string Kind,
+    string Operation,
+    Guid? ProcessorReference,
+    long? ProcessorAmount,
+    string? ProcessorCurrency,
+    long? OurAmount,
+    string? OurCurrency,
+    long? ProcessorFee,
+    long? ExpectedFee,
+    string? OurStatus,
+    DateTimeOffset ReconciledAt);
+
+public sealed record DiscrepancyPage(IReadOnlyList<Discrepancy> Items, Guid? NextAfter);
+
+/// <summary>Which discrepancies to list; null filters nothing. Settlement days are UTC, both included.</summary>
+public sealed record DiscrepancyQuery(string? Kind, string? Processor, DateOnly? From, DateOnly? To, Guid? After);
+
 /// <summary>Which payments to list; null filters nothing. Days are UTC, both included.</summary>
 public sealed record PaymentQuery(string? Status, DateOnly? From, DateOnly? To, Guid? After);
 

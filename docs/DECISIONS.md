@@ -675,3 +675,17 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **EF Core LINQ:** possible for counts, but the conditional sums are clearer as SQL, and this is the read-only report Dapper is used for (D-034).
   - **Metrics by attempt time instead of payment creation:** almost the same days, but without the index the list already uses.
 - **Follow-ups:** simulated latency per processor, so the demo shows differences (the simulator answers as fast as it saves its record); an operator view across merchants; check the SQL and the migration's PostgreSQL backfill with the deploy (plan PR 15).
+
+## D-043 — Reconciliation view in the panel
+
+- **Status:** Accepted · 2026-12-19
+- **Decision:**
+  - **`/reconciliation`** in the panel lists the merchant's discrepancies (D-036), newest settlement day first, a page at a time, with the same filters as the API: kind, processor, settlement days. A GET form, so a filtered list can be bookmarked, as the payments list (D-039).
+  - **In the merchant's words:** each kind has a short name ("Not settled", "Different fee", "Captured anyway") and the page explains them all. Each row shows both sides' amounts (a dash for the side that has nothing), the fee or status that differs, and links to the payment, where the merchant can act on it (for example, refund a capture that should not have happened).
+  - **Only discrepancies, no runs:** a run covers every merchant's operations of a processor's day, so its counts would show other merchants' volume (D-036).
+  - An empty list says what it means: with no filters, that everything settled matched.
+- **Reason:** reconciliation finds money that went wrong; the merchant has to see it where it manages its payments, in terms it understands, one click away from the payment.
+- **Rejected alternatives:**
+  - **Showing the kinds' codes** (`MissingInSettlement`): exact, and meaningless to most merchants. The codes stay in the API.
+  - **The discrepancies inside each payment's page only:** a merchant would have to open every payment to find them.
+- **Follow-ups:** mark a discrepancy as resolved (D-036); show a payment's discrepancies on its page; an operator view of runs and of discrepancies with no merchant.

@@ -118,6 +118,30 @@ public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logg
         return SendAsync<ProcessorMetricsReport>(() => Authorized(HttpMethod.Get, uri.ToString(), accessToken), cancellationToken);
     }
 
+    /// <summary>A page of what reconciliation found about the merchant's payments, newest settlement day first.</summary>
+    public Task<ApiResult<DiscrepancyPage>> ListDiscrepanciesAsync(
+        string accessToken, DiscrepancyQuery query, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var uri = new StringBuilder("api/v1/reconciliation/discrepancies?limit=").Append(limit.ToString(CultureInfo.InvariantCulture));
+        foreach (var (name, value) in new[]
+        {
+            ("kind", query.Kind),
+            ("processor", query.Processor),
+            ("from", query.From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            ("to", query.To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            ("after", query.After?.ToString()),
+        })
+        {
+            if (value is not null)
+            {
+                uri.Append('&').Append(name).Append('=').Append(Uri.EscapeDataString(value));
+            }
+        }
+
+        return SendAsync<DiscrepancyPage>(() => Authorized(HttpMethod.Get, uri.ToString(), accessToken), cancellationToken);
+    }
+
     private static RoutingRules WithETag(RoutingRules rules, HttpResponseMessage response) => rules with { ETag = response.Headers.ETag?.Tag };
 
     // read: what the value takes from the answer's headers, such as the ETag.

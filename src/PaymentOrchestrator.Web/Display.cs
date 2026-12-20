@@ -37,6 +37,24 @@ public static class Display
     /// <summary>Minor units as a form field holds them, the way <see cref="TryParseAmount"/> reads them back: 50000 is "500.00".</summary>
     public static string AmountInput(long minorUnits) => (minorUnits / 100m).ToString("0.00", CultureInfo.InvariantCulture);
 
+    /// <summary>The discrepancy kinds, for the filter, each with what it means for the merchant (D-034).</summary>
+    public static IReadOnlyList<(string Kind, string Name, string Meaning)> DiscrepancyKinds { get; } =
+    [
+        ("MissingInOurRecords", "Not in our records", "The processor settled a capture or refund the orchestrator did not record."),
+        ("MissingInSettlement", "Not settled", "The orchestrator recorded a capture or refund the processor did not settle."),
+        ("AmountMismatch", "Different amount", "Both sides know the operation, with a different amount or currency."),
+        ("FeeMismatch", "Different fee", "The processor kept a different fee than its agreed rate."),
+        ("StatusMismatch", "Captured anyway", "The processor settled a capture of a payment the orchestrator has as not captured, such as voided."),
+    ];
+
+    /// <summary>A discrepancy kind as people read it; the code itself if it is a new one.</summary>
+    public static string DiscrepancyKind(string kind) =>
+        DiscrepancyKinds.FirstOrDefault(known => known.Kind == kind).Name ?? kind;
+
+    /// <summary>Minor units and a currency, or a dash when a side has nothing.</summary>
+    public static string MoneyOrNone(long? minorUnits, string? currency) =>
+        minorUnits is { } amount && currency is not null ? Money(amount, currency) : "—";
+
     /// <summary>A processor's fee: "1.90 %", or "2.90 % + 250.00 ARS, 0.30 USD".</summary>
     public static string Fee(Processor processor)
     {
