@@ -51,8 +51,13 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       # The panel calls the API inside the Compose network (D-039).
       PanelApi__BaseUrl: http://api:8080/
+      # The session keys in a volume: rebuilding the panel keeps people signed in (D-044).
+      DataProtection__KeysDirectory: /keys
     ports:
       - "${WEB_PORT:-8081}:8080"
+    volumes:
+      - panel-keys:/keys
 
 volumes:
   sqlserver-data:
+  panel-keys:

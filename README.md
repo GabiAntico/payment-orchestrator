@@ -19,7 +19,7 @@ docker compose up --build
 - API reference (try the endpoints from the browser): http://localhost:8080/scalar
 - Health: http://localhost:8080/health (liveness) and http://localhost:8080/health/ready (readiness: the database answers)
 
-`docker compose down` stops everything; add `-v` to delete the database as well.
+`docker compose down` stops everything; add `-v` to delete the database and the panel's session keys as well.
 
 ### Try it
 
