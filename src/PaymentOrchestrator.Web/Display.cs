@@ -129,6 +129,15 @@ public static class Display
         _ => Tone.Warning,
     };
 
+    /// <summary>A webhook delivery: green reached the endpoint, blue is still trying, red gave up, gray had nowhere to go.</summary>
+    public static Tone DeliveryTone(string status) => status switch
+    {
+        "Succeeded" => Tone.Success,
+        "Pending" => Tone.Info,
+        "Failed" => Tone.Danger,
+        _ => Tone.Neutral,
+    };
+
     /// <summary>A status code as people read it: "PartiallyRefunded" is "Partially refunded", "insufficient_funds" is "insufficient funds".</summary>
     public static string Words(string code)
     {
@@ -183,6 +192,9 @@ public static class Display
             (_, "routing.too_many_rules") => "At most 20 rules.",
             (_, "routing.unknown_processor") => "One of the processors no longer exists. Reload the page.",
             (_, "routing.processor_does_not_accept_currency") => "A processor does not accept its rule's currency.",
+            (_, "webhook.invalid_url") => "Use an https URL on a public host: addresses on private networks, such as localhost, are refused.",
+            (_, "webhook.delivery_pending") => "This event is still being delivered: it goes out on its own.",
+            (_, "webhook.no_endpoint") => "Set an endpoint first: there is nowhere to deliver the event.",
             (_, "concurrency_conflict") => "The payment changed at the same moment. Reload the page and try again.",
             (ApiError.Unauthorized, _) => "The email or the password is wrong.",
             (ApiError.TooManyRequests, _) => "Too many attempts. Wait a minute and try again.",

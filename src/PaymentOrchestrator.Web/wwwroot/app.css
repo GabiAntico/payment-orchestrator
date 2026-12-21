@@ -932,3 +932,32 @@ td small {
     white-space: nowrap;
     transform: translateX(-50%);
 }
+
+/* Webhooks */
+
+label.check {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.55rem;
+    font-weight: 400;
+}
+
+label.check input {
+    width: 1.1rem;
+    height: 1.1rem;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+.endpoint-forms {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 28rem));
+    gap: 1rem;
+    align-items: start;
+}
+
+/* A short code in a table cell stays on one line: ids and event types are read whole. */
+td code {
+    word-break: normal;
+    white-space: nowrap;
+}

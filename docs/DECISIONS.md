@@ -827,3 +827,27 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Rejected alternatives:**
   - **Turning each table into cards on a phone:** a second layout to keep right for every table; the scrolling frame (D-047) keeps the table a table, and the column order puts what matters in view.
   - **Mapping each code to a hand-written label:** one more list to keep in step with the domain; splitting the code's words gives the same text for every code, new ones included.
+
+## D-052 — The webhook page: the secret shown in the answer that creates it, deliveries sent again from the list
+
+- **Status:** Accepted · 2026-12-21
+- **Decision:**
+  - **A Webhooks page** in the panel, on the API's endpoints (`/api/v1/webhook-endpoint`, `/api/v1/webhook-events`), with the panel's token like every other page:
+    - setting, changing and removing the endpoint;
+    - the deliveries, newest first, filtered by status, with their attempts, last answer and when;
+    - sending again one that is done (succeeded, failed or skipped).
+  - **The secret is shown in the answer to the form that creates the endpoint, and nowhere else.**
+    - The panel's other forms redirect after they succeed, so a reload never sends them twice. This one cannot: after a redirect the secret would be gone, because the API gives it only once (D-029) and the panel never stores it.
+    - It is the same choice as the API key at sign-up (D-039): the page warns to copy it now.
+    - A reload sends the form again, which is harmless: the endpoint exists, so the API changes nothing and answers without the secret.
+    - Every panel page is already `no-store` (D-039), so the browser does not keep it.
+  - **Changing the URL keeps the secret** (the API's rule); the page says so.
+  - **Removing the endpoint asks for a ticked box.** It stops the deliveries, and a new endpoint gets a new secret that the merchant's systems must learn. There is no JavaScript for a confirmation dialog, and a second page would be more than this needs.
+  - **The panel checks only that the URL is whole, with http or https.** Which schemes and hosts are allowed is the API's rule (D-029). It allows http only in local work, which the store that will consume these webhooks needs.
+  - **One form around the deliveries table:** each "Send again" button sends its own event's id as the button's value. Blazor needs a unique name per form, and one form per row would need as many names.
+  - **A pending delivery has no button:** it goes out on its own, and the API refuses to send it twice at once (409).
+  - **Every form a request may post is rendered whatever the page shows.** Blazor handles a post only if its form is on the page. The list or the endpoint may change after the page was opened (another tab, the delivery job), so the redeliver form wraps the list even when it is empty, and the remove form is kept for its own post when the endpoint is already gone. A load error shows in its own section instead of hiding the page.
+- **Reason:** a merchant could set its endpoint and see its deliveries only through the API. The store that will consume these events needs a person to set the endpoint, keep its secret and send again what its server missed.
+- **Rejected alternatives:**
+  - **Keeping the secret in the session or a temporary cookie to show it after a redirect:** the secret would leave the server, and be stored where it was never meant to be.
+  - **Showing the secret on every visit:** the API does not return it after creation (D-029), on purpose.

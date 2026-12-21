@@ -29,6 +29,7 @@ public sealed partial class PanelLayoutTests : IAsyncDisposable
         CurrentLinks(await browser.ReadPageAsync("/")).ShouldBe([""]);
         CurrentLinks(await browser.ReadPageAsync("/routing")).ShouldBe(["routing"]);
         CurrentLinks(await browser.ReadPageAsync("/metrics")).ShouldBe(["metrics"]);
+        CurrentLinks(await browser.ReadPageAsync("/webhooks")).ShouldBe(["webhooks"]);
 
         // A payment's details belong to the payments.
         CurrentLinks(await browser.ReadPageAsync($"/payments/{payment.Id}")).ShouldBe(["payments"]);
