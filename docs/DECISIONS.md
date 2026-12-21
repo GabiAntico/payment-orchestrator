@@ -813,3 +813,17 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **A charting library (Chart.js, ApexCharts):** JavaScript in a panel that runs none, for three bar charts.
   - **One stacked bar of outcomes per processor:** shows everything at once, but six colors for six outcomes, and rates are what the merchant compares.
   - **A latency histogram per processor:** its shape matters less than the p95, and the table below keeps every range.
+
+## D-051 — The panel shows codes in words, and lists lead with what a person looks for
+
+- **Status:** Accepted · 2026-12-21
+- **Decision:**
+  - **Codes in words:** statuses, circuit states and decline reasons are shown as words ("Partially refunded", "Half open", "insufficient funds"). The API keeps its codes (`PartiallyRefunded`, `insufficient_funds`): they are a contract; the panel is read by people. The status filter's options read the same way and still send the code.
+  - **The payments list leads with amount and status,** then the creation time, what was refunded and the processor. On a phone the table scrolls sideways, so its first columns are the ones in view.
+  - **The amount opens the payment:** it is the first column, so the link is in view on a phone too.
+  - **A payment in the list is told apart by its id's last 8 characters** ("…eac2ee00"); hovering shows the whole id, and so does the payment's page. Not the first ones: ids are version 7 GUIDs, which start with their creation time, so payments made together share them.
+  - **A page's explanation sits apart from what it explains,** and a table's note sits just under the table.
+- **Reason:** the screenshots of every page, light and dark, desktop and phone, showed codes written as one word, a list whose first columns on a phone were a date and nothing else, and 36-character ids taking a third of the table.
+- **Rejected alternatives:**
+  - **Turning each table into cards on a phone:** a second layout to keep right for every table; the scrolling frame (D-047) keeps the table a table, and the column order puts what matters in view.
+  - **Mapping each code to a hand-written label:** one more list to keep in step with the domain; splitting the code's words gives the same text for every code, new ones included.

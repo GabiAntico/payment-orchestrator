@@ -97,4 +97,20 @@ public class DisplayTests
     {
         Display.DiscrepancyTone(kind).ShouldBe(expected);
     }
+
+    [Theory]
+    [InlineData("Authorized", "Authorized")]
+    [InlineData("PartiallyRefunded", "Partially refunded")]
+    [InlineData("HalfOpen", "Half open")]
+    [InlineData("insufficient_funds", "insufficient funds")]
+    public void A_code_is_shown_in_words(string code, string expected)
+    {
+        Display.Words(code).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void A_short_id_is_the_end_of_the_id_because_ids_made_together_start_alike()
+    {
+        Display.ShortId(Guid.Parse("01a2962c-52f6-79b3-b9d4-f89deac2ee00")).ShouldBe("…eac2ee00");
+    }
 }

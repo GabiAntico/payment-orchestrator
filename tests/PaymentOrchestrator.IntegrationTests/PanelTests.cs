@@ -116,7 +116,7 @@ public sealed class PanelTests : IAsyncDisposable
 
         var declinedOnly = await browser.ReadPageAsync("/payments?status=Declined&from=&to=");
         PanelPages.PaymentIds(declinedOnly).ShouldBe([declined.Id]);
-        declinedOnly.ShouldContain("insufficient_funds");
+        declinedOnly.ShouldContain("insufficient funds");
 
         (await browser.ReadPageAsync("/payments?status=Captured")).ShouldContain("No payments match these filters.");
         (await browser.ReadPageAsync("/payments?status=Settled")).ShouldContain("Check the filters");

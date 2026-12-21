@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using PaymentOrchestrator.Web.Api;
 
 namespace PaymentOrchestrator.Web;
@@ -127,6 +128,36 @@ public static class Display
         "MissingInSettlement" or "AmountMismatch" or "StatusMismatch" => Tone.Danger,
         _ => Tone.Warning,
     };
+
+    /// <summary>A status code as people read it: "PartiallyRefunded" is "Partially refunded", "insufficient_funds" is "insufficient funds".</summary>
+    public static string Words(string code)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        var words = new StringBuilder(code.Length + 4);
+        for (var i = 0; i < code.Length; i++)
+        {
+            if (code[i] == '_')
+            {
+                words.Append(' ');
+            }
+            else if (i > 0 && char.IsUpper(code[i]))
+            {
+                words.Append(' ').Append(char.ToLowerInvariant(code[i]));
+            }
+            else
+            {
+                words.Append(code[i]);
+            }
+        }
+
+        return words.ToString();
+    }
+
+    /// <summary>
+    /// An id's last characters, enough to tell payments apart in a list. Not its first: ids start with their creation
+    /// time (version 7), so payments made together share them.
+    /// </summary>
+    public static string ShortId(Guid id) => "…" + id.ToString()[^8..];
 
     /// <summary>A count with thousands separators: "1,284".</summary>
     public static string Count(long count) => count.ToString("N0", CultureInfo.InvariantCulture);

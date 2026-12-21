@@ -18,7 +18,7 @@
             <option value="">Any</option>
             @foreach (var status in Display.PaymentStatuses)
             {
-                <option value="@status" selected="@(status == query?.Status)">@status</option>
+                <option value="@status" selected="@(status == query?.Status)">@Display.Words(status)</option>
             }
         </select>
     </label>
@@ -47,30 +47,33 @@ else if (page is not null)
     <div class="table-scroll"><table>
         <thead>
             <tr>
-                <th scope="col">Created (UTC)</th>
+                @* What matters first: on a phone the table scrolls, and these columns are the ones in view. *@
                 <th scope="col">Amount</th>
                 <th scope="col">Status</th>
+                <th scope="col">Created (UTC)</th>
                 <th scope="col">Refunded</th>
                 <th scope="col">Processor</th>
-                <th scope="col">Id</th>
+                <th scope="col">Payment</th>
             </tr>
         </thead>
         <tbody>
             @foreach (var payment in page.Items)
             {
                 <tr data-payment-id="@payment.Id">
-                    <td>@Display.Time(payment.CreatedAt)</td>
-                    <td class="amount">@Display.Money(payment.Amount, payment.Currency)</td>
+                    @* The amount opens the payment: it is the first column, in view on a phone too. *@
+                    <td class="amount"><a href="payments/@payment.Id">@Display.Money(payment.Amount, payment.Currency)</a></td>
                     <td>
-                        <Badge Text="@payment.Status" Tone="Display.PaymentTone(payment.Status)" />
+                        <Badge Text="@Display.Words(payment.Status)" Tone="Display.PaymentTone(payment.Status)" />
                         @if (payment.StatusReason is not null)
                         {
-                            <small>@payment.StatusReason</small>
+                            <small>@Display.Words(payment.StatusReason)</small>
                         }
                     </td>
+                    <td>@Display.Time(payment.CreatedAt)</td>
                     <td class="amount">@(payment.RefundedAmount > 0 ? Display.Money(payment.RefundedAmount, payment.Currency) : "")</td>
                     <td>@payment.Processor</td>
-                    <td><a href="payments/@payment.Id"><code>@payment.Id</code></a></td>
+                    @* The id's end, enough to tell payments apart; the whole id shows on hover and on the payment's page. *@
+                    <td><code title="@payment.Id">@Display.ShortId(payment.Id)</code></td>
                 </tr>
             }
         </tbody>
