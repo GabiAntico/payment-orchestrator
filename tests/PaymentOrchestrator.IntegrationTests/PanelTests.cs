@@ -84,9 +84,9 @@ public sealed class PanelTests : IAsyncDisposable
 
     [Theory]
     [InlineData("/payments?status=Declined", "/payments?status=Declined")]
-    [InlineData("https://evil.example/", "/payments")]
-    [InlineData("//evil.example/", "/payments")]
-    [InlineData("/\\evil.example/", "/payments")]
+    [InlineData("https://evil.example/", "/")]
+    [InlineData("//evil.example/", "/")]
+    [InlineData("/\\evil.example/", "/")]
     public async Task Signing_in_goes_back_only_to_a_panel_page(string returnUrl, string expected)
     {
         var email = await SignUpThroughTheApiAsync();

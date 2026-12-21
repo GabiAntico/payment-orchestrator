@@ -118,6 +118,10 @@ public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logg
         return SendAsync<ProcessorMetricsReport>(() => Authorized(HttpMethod.Get, uri.ToString(), accessToken), cancellationToken);
     }
 
+    /// <summary>The merchant's activity over the last 7 days, today included (D-048).</summary>
+    public Task<ApiResult<Overview>> GetOverviewAsync(string accessToken, CancellationToken cancellationToken) =>
+        SendAsync<Overview>(() => Authorized(HttpMethod.Get, "api/v1/overview", accessToken), cancellationToken);
+
     /// <summary>A page of what reconciliation found about the merchant's payments, newest settlement day first.</summary>
     public Task<ApiResult<DiscrepancyPage>> ListDiscrepanciesAsync(
         string accessToken, DiscrepancyQuery query, int limit, CancellationToken cancellationToken)

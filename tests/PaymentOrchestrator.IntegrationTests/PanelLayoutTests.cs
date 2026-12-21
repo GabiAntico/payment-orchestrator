@@ -26,6 +26,7 @@ public sealed partial class PanelLayoutTests : IAsyncDisposable
         var (browser, merchant) = await panel.SignedUpAsync(api);
         var payment = await merchant.CreatePaymentAsync();
 
+        CurrentLinks(await browser.ReadPageAsync("/")).ShouldBe([""]);
         CurrentLinks(await browser.ReadPageAsync("/routing")).ShouldBe(["routing"]);
         CurrentLinks(await browser.ReadPageAsync("/metrics")).ShouldBe(["metrics"]);
 
@@ -69,6 +70,6 @@ public sealed partial class PanelLayoutTests : IAsyncDisposable
     private static string[] CurrentLinks(string html) =>
         [.. CurrentLink().Matches(html).Select(match => match.Groups["href"].Value)];
 
-    [GeneratedRegex("""<a href="(?<href>[^"]+)"[^>]*\saria-current="page"[^>]*>""")]
+    [GeneratedRegex("""<a href="(?<href>[^"]*)"[^>]*\saria-current="page"[^>]*>""")]
     private static partial Regex CurrentLink();
 }

@@ -162,3 +162,19 @@ public enum ApiError
     /// <summary>The API did not answer, a processor did not confirm (503), or the API failed on its own.</summary>
     Unavailable,
 }
+
+/// <summary>The merchant's activity over some UTC days, both included (D-048).</summary>
+/// <param name="ApprovalRate">Approved ÷ (approved + declined) payments, from 0 to 1; null with no issuer's answer.</param>
+public sealed record Overview(
+    DateOnly From,
+    DateOnly To,
+    long Payments,
+    IReadOnlyList<StatusCount> Statuses,
+    decimal? ApprovalRate,
+    IReadOnlyList<CurrencyVolume> Volumes,
+    long Discrepancies);
+
+public sealed record StatusCount(string Status, long Count);
+
+/// <summary>A currency's money, in minor units: held (authorized, not captured yet), captured and refunded.</summary>
+public sealed record CurrencyVolume(string Currency, long Held, long Captured, long Refunded);

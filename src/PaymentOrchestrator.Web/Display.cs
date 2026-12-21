@@ -128,6 +128,9 @@ public static class Display
         _ => Tone.Warning,
     };
 
+    /// <summary>A count with thousands separators: "1,284".</summary>
+    public static string Count(long count) => count.ToString("N0", CultureInfo.InvariantCulture);
+
     public static string Day(DateOnly? day) => day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
 
     /// <summary>What to tell the person when the API refused or could not answer: by the problem's code first.</summary>

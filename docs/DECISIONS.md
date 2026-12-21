@@ -784,3 +784,17 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Totals in the payments list's response:** mixes a page of payments with a report, and every page would pay for it.
   - **Stored counters updated with each payment:** instant to read, but one more thing to keep right on every status change; a grouped query over an indexed range is quick enough at this size.
 - **Follow-ups:** a comparison with the previous period; the overview per processor is the metrics page.
+
+## D-049 — The panel's home page: stat tiles and what needs attention
+
+- **Status:** Accepted · 2026-12-20
+- **Decision:**
+  - **The panel opens on an overview** (`/`) of the last 7 days, from the API's overview (D-048) and the 5 latest payments, both asked at once. Signing in goes there, unless the person was on their way to another page.
+  - **Stat tiles,** each a label, its figure and what it counts: payments, approval rate, collected (captured less refunds), held (authorized, waiting for a capture), discrepancies. Money shows one line per currency, never added across currencies. A number is a tile, not a chart: a single figure reads faster than a bar.
+  - **"Needs attention"** lists only what has something in it, most urgent first: discrepancies, payments to capture or void before they expire, unknown ones (which settle on their own: not to be created again), failed ones. Each links to the filtered list or to reconciliation, for the same days. With nothing in it, it says so.
+  - **By status:** a pill per status that has payments, with its count, linking to the payments list filtered by that status and those days.
+  - The tiles are a description list (`<dl>`), so a screen reader reads each label with its figure.
+- **Reason:** a merchant opening the panel should see at once how the week went and what to do next, without opening each page.
+- **Rejected alternatives:**
+  - **A chart of the statuses:** ten statuses are too many parts for one figure, and the counts are what the merchant acts on. The charts go in the metrics page (plan #44, 16c).
+  - **A period filter on the home page:** the payments and metrics pages already have one; the home page answers one question, "how is this week going".
