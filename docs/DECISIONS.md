@@ -770,3 +770,17 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **A theme switch in the page:** needs a cookie or a script, and repeats a choice the operating system already offers. It can be added later on top of the same tokens.
   - **A menu button that opens the navigation on phones:** without a script it needs a checkbox trick or `<details>`, both awkward for screen readers. Four links fit in a row that scrolls.
 - **Follow-ups:** the home page (plan #44, 16b), charts in the metrics page (16c), the remaining pages on this system (16d).
+
+## D-048 — An overview of the merchant's activity, counted by the database
+
+- **Status:** Accepted · 2026-12-20
+- **Decision:**
+  - **`GET /api/v1/overview`** answers, for some UTC days (by default the last 7, at most 92, as the metrics of D-042): how many payments the merchant created, how many are in each status now, the approval rate, the money per currency and the discrepancies of those settlement days.
+  - **One grouped query for the payments** (Dapper, SQL that runs unchanged on both engines): a row per status and currency, however many payments there are. The Application layer turns the rows into the overview, so its rules are tested without a database. The discrepancies are counted with EF Core, joined to their run's settlement day.
+  - **The approval rate is by payment,** not by attempt as in the metrics: of the payments the issuer answered, how many it approved, whatever happened after (captured, voided, expired, refunded). A payment that failed over counts once. Pending, failed and unknown payments are left out: no issuer answered them.
+  - **Money stays apart by currency,** never converted: held (authorized and not captured: it expires if nobody captures it), captured (before refunds) and refunded. The panel shows what was collected as captured minus refunded.
+- **Reason:** the panel's home page (plan #44, 16b) needs a few totals at a glance. Adding them up from the paged payments list would take many requests and grow with the merchant's volume.
+- **Rejected alternatives:**
+  - **Totals in the payments list's response:** mixes a page of payments with a report, and every page would pay for it.
+  - **Stored counters updated with each payment:** instant to read, but one more thing to keep right on every status change; a grouped query over an indexed range is quick enough at this size.
+- **Follow-ups:** a comparison with the previous period; the overview per processor is the metrics page.

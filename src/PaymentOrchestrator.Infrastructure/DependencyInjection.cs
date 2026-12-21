@@ -4,12 +4,14 @@ using Microsoft.Extensions.DependencyInjection;
 using PaymentOrchestrator.Application.Abstractions;
 using PaymentOrchestrator.Application.Merchants;
 using PaymentOrchestrator.Application.Metrics;
+using PaymentOrchestrator.Application.Overview;
 using PaymentOrchestrator.Application.Payments;
 using PaymentOrchestrator.Application.Reconciliation;
 using PaymentOrchestrator.Application.Routing;
 using PaymentOrchestrator.Application.Webhooks;
 using PaymentOrchestrator.Infrastructure.Merchants;
 using PaymentOrchestrator.Infrastructure.Metrics;
+using PaymentOrchestrator.Infrastructure.Overview;
 using PaymentOrchestrator.Infrastructure.Payments;
 using PaymentOrchestrator.Infrastructure.Persistence;
 using PaymentOrchestrator.Infrastructure.Persistence.Postgres;
@@ -78,6 +80,7 @@ public static class DependencyInjection
         services.AddScoped<ISettlementFiles, SimulatedSettlementFiles>();
         services.AddScoped<IReconciliationRecords, ReconciliationRecords>();
         services.AddScoped<IProcessorMetricsReader, ProcessorMetricsReader>();
+        services.AddScoped<IMerchantOverviewReader, MerchantOverviewReader>();
         services.AddScoped<IReconciliationRunRepository, ReconciliationRunRepository>();
         foreach (var profile in SimulatedProcessors.All)
         {

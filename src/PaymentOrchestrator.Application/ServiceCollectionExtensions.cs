@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using PaymentOrchestrator.Application.Abstractions;
 using PaymentOrchestrator.Application.Merchants;
 using PaymentOrchestrator.Application.Metrics;
+using PaymentOrchestrator.Application.Overview;
 using PaymentOrchestrator.Application.Payments;
 using PaymentOrchestrator.Application.Reconciliation;
 using PaymentOrchestrator.Application.Routing;
@@ -28,6 +29,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ReconciliationService>();
         services.AddScoped<DiscrepancyService>();
         services.AddScoped<ProcessorMetricsService>();
+        services.AddScoped<MerchantOverviewService>();
 
         return services;
     }
