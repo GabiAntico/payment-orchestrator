@@ -128,6 +128,37 @@ public sealed record PaymentQuery(string? Status, DateOnly? From, DateOnly? To, 
 /// The API's answer: the value, or why there is none, with the problem's <c>code</c> when the API sent one (for
 /// example <c>payment.refund_exceeds_captured_amount</c>).
 /// </summary>
+/// <summary>Where the merchant receives its payment events. <paramref name="Secret"/> comes only in the answer that creates it.</summary>
+public sealed record WebhookEndpoint(string Url, string? Secret, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+
+public sealed record SetWebhookEndpointRequest(string Url);
+
+/// <summary>How the delivery of one payment event is going: Pending, Succeeded, Failed or Skipped.</summary>
+public sealed record WebhookDelivery(
+    Guid EventId,
+    Guid PaymentId,
+    string Type,
+    string Status,
+    int Attempts,
+    DateTimeOffset? NextAttemptAt,
+    DateTimeOffset? LastAttemptAt,
+    int? LastResponseStatus,
+    string? LastError,
+    DateTimeOffset? DeliveredAt,
+    DateTimeOffset CreatedAt);
+
+public sealed record WebhookDeliveryPage(IReadOnlyList<WebhookDelivery> Items, Guid? NextAfter);
+
+/// <summary>An answer with nothing in it (204), such as a deletion's.</summary>
+public sealed record Done
+{
+    private Done()
+    {
+    }
+
+    public static Done Value { get; } = new();
+}
+
 public sealed record ApiResult<T>(T? Value, ApiError? Error, string? Code = null)
     where T : class
 {

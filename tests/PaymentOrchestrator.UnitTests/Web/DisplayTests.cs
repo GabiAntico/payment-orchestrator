@@ -88,6 +88,16 @@ public class DisplayTests
     }
 
     [Theory]
+    [InlineData("Succeeded", Tone.Success)]
+    [InlineData("Pending", Tone.Info)]
+    [InlineData("Failed", Tone.Danger)]
+    [InlineData("Skipped", Tone.Neutral)]
+    public void A_delivery_is_green_when_it_arrived_and_red_when_it_gave_up(string status, Tone expected)
+    {
+        Display.DeliveryTone(status).ShouldBe(expected);
+    }
+
+    [Theory]
     [InlineData("MissingInSettlement", Tone.Danger)]
     [InlineData("AmountMismatch", Tone.Danger)]
     [InlineData("StatusMismatch", Tone.Danger)]
