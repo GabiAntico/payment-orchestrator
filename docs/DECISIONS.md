@@ -798,3 +798,18 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Rejected alternatives:**
   - **A chart of the statuses:** ten statuses are too many parts for one figure, and the counts are what the merchant acts on. The charts go in the metrics page (plan #44, 16c).
   - **A period filter on the home page:** the payments and metrics pages already have one; the home page answers one question, "how is this week going".
+
+## D-050 — Charts in the metrics page: bars drawn with HTML and CSS on the server
+
+- **Status:** Accepted · 2026-12-21
+- **Decision:**
+  - **Three horizontal bar charts** above the metrics tables: approval rate, failure rate and time to answer (p95), one bar per processor, in the same order as the tables, so a processor sits on the same row in every chart. Comparing a few values is what bars on one baseline do best; the exact numbers stay in the tables below, which are the charts' table view.
+  - **One series, one color:** slot 1 of a data palette validated for color-blind readers, run against the panel's own surfaces (`#257de0` on white, `#338ced` on the dark surface; both pass every check, contrast at least 3:1). No colors by rank or by good and bad: the title says what is measured.
+  - **The marks follow fixed rules:** bars 16px thick, square at the zero baseline and rounded at the data end; the value at the tip, one number; hairline gridlines at round ticks (rates every 25 %, time in about three steps of 1, 2, 2.5 or 5 times a power of ten, so their labels fit a narrow chart, never shorter than 100 ms); a processor with no data draws no bar and says why.
+  - **HTML and CSS, not SVG:** a bar is an element whose width is its value as a percentage. Text stays at reading size on any screen, where a scaled SVG would shrink its labels on a phone; the layout is a CSS grid, and nothing runs in the browser (D-039).
+  - **Accessible without seeing or hovering:** each chart is an image to screen readers, named with all its values ("Approval rate: alpha 50.0 %, bravo No answers, …"); hovering a bar shows what it is made of ("1 approved of 2 answers"), which the table also gives.
+- **Reason:** the table of 12 columns answers every question but no question at a glance; which processor approves least, fails most or answers slowest should be visible before reading a number.
+- **Rejected alternatives:**
+  - **A charting library (Chart.js, ApexCharts):** JavaScript in a panel that runs none, for three bar charts.
+  - **One stacked bar of outcomes per processor:** shows everything at once, but six colors for six outcomes, and rates are what the merchant compares.
+  - **A latency histogram per processor:** its shape matters less than the p95, and the table below keeps every range.
