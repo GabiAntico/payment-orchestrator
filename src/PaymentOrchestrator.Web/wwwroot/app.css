@@ -37,6 +37,10 @@
     --refund-bg: #efe9fb;
     --refund-fg: #5b34a8;
 
+    /* Charts: one series, slot 1 of the validated data palette, checked against these surfaces (D-050). */
+    --chart-1: #257de0;
+    --chart-grid: #e7e9ed;
+
     --radius: 0.5rem;
     --radius-small: 0.375rem;
     --sidebar-width: 15rem;
@@ -80,6 +84,9 @@
         --danger-fg: #ffa59d;
         --refund-bg: #2c2147;
         --refund-fg: #cbb5ff;
+
+        --chart-1: #338ced;
+        --chart-grid: #262c36;
     }
 }
 
@@ -803,4 +810,116 @@ td small {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+}
+
+/* Bar charts (D-050): a label column, the plot, and room after the plot for the longest value. */
+
+.charts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+    gap: 1rem;
+    margin: 1rem 0 0.5rem;
+}
+
+.bar-chart {
+    margin: 0;
+    padding: 1rem 1.15rem 0.75rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+
+.bar-chart figcaption {
+    margin-bottom: 0.75rem;
+}
+
+.bar-chart h3 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+.bar-plot {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) 4.5rem;
+    column-gap: 0.75rem;
+    row-gap: 0.5rem;
+    align-items: center;
+}
+
+.bar-grid {
+    position: relative;
+    grid-column: 2;
+    align-self: stretch;
+    pointer-events: none;
+}
+
+.grid-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--chart-grid);
+}
+
+.grid-line.baseline {
+    background: var(--line-strong);
+}
+
+.bar-label {
+    grid-column: 1;
+    font-size: 0.85rem;
+}
+
+.bar-track {
+    position: relative;
+    grid-column: 2;
+    height: 1.5rem;
+}
+
+/* At most 24px thick, square at the baseline, rounded at the data end. */
+.bar {
+    position: absolute;
+    top: 0.25rem;
+    left: 0;
+    height: 1rem;
+    background: var(--chart-1);
+    border-radius: 0 4px 4px 0;
+}
+
+.bar-track:hover .bar {
+    filter: brightness(1.12);
+}
+
+.bar-value {
+    position: absolute;
+    top: 50%;
+    padding-left: 0.4rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transform: translateY(-50%);
+}
+
+.bar-value.none {
+    left: 0;
+    font-weight: 400;
+    color: var(--muted);
+}
+
+.bar-ticks {
+    position: relative;
+    grid-column: 2;
+    height: 1rem;
+}
+
+.tick {
+    position: absolute;
+    top: 0;
+    font-size: 0.72rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transform: translateX(-50%);
 }

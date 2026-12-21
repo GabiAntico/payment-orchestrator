@@ -38,6 +38,27 @@ public sealed partial class PanelMetricsTests : IAsyncDisposable
         html.ShouldContain("href=\"metrics\"");
     }
 
+    [Fact]
+    public async Task Charts_compare_the_processors_with_their_values_at_the_bar_tips()
+    {
+        var (browser, merchant) = await panel.SignedUpAsync(api);
+        await merchant.CreatePaymentAsync();                                    // alpha approves.
+        await merchant.CreatePaymentAsync("tok_declined_insufficient_funds");   // alpha: the issuer says no.
+        await merchant.CreatePaymentAsync("tok_alpha_unavailable");             // alpha is down: charlie takes it over.
+
+        var html = WebUtility.HtmlDecode(await browser.ReadPageAsync("/metrics"));
+
+        // Screen readers get every value from the chart's name.
+        html.ShouldContain("aria-label=\"Approval rate: alpha 50.0 %, bravo No answers, charlie 100.0 %.\"");
+        html.ShouldContain("aria-label=\"Failure rate: alpha 33.3 %, bravo No attempts, charlie 0.0 %.\"");
+        html.ShouldContain("aria-label=\"Time to answer (p95): alpha ≤ ");
+        // Bars are as long as their value, on a 0 to 100 % axis; a processor with no answers draws none.
+        html.ShouldContain("<span class=\"bar\" style=\"width: 50%\"></span>");
+        html.ShouldContain("<span class=\"bar\" style=\"width: 33.33%\"></span>");
+        html.ShouldContain("title=\"1 approved of 2 answers\"");
+        html.ShouldContain("<span class=\"bar-value none\">No answers</span>");
+    }
+
     [Theory]
     [InlineData("?from=yesterday", "Check the days: one of them is not a date.")]
     [InlineData("?from=2038-03-11&to=2038-03-10", "The first day cannot be after the last one.")]

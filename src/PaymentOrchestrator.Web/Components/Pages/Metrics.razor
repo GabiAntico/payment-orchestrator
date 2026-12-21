@@ -33,6 +33,14 @@ else
         processor being down, silent or failing.
     </p>
 
+    @* The charts compare the processors at a glance; the tables below are their exact numbers (D-050). *@
+    <div class="charts">
+        <BarChart Title="Approval rate" Note="Approved, of the issuers' answers" Rows="ApprovalRows" Scale="ChartScale.Rates" TickLabel="RateTick" />
+        <BarChart Title="Failure rate" Note="Down, silent or failing, of the attempts with an outcome" Rows="FailureRows" Scale="ChartScale.Rates" TickLabel="RateTick" />
+        <BarChart Title="Time to answer (p95)" Note="95 % of the answers took at most this long" Rows="LatencyRows" Scale="LatencyScale" TickLabel="LatencyTick" />
+    </div>
+
+    <h2>In numbers</h2>
     <div class="table-scroll"><table class="metrics">
         <thead>
             <tr>
@@ -150,6 +158,34 @@ else
             ? null
             : result.Error is ApiError.Invalid ? "Choose at most 92 days." : Display.Error(result);
     }
+
+    private IReadOnlyList<BarRow> ApprovalRows =>
+    [
+        .. report!.Processors.Select(processor => processor.ApprovalRate is { } rate
+            ? new BarRow(processor.Processor, (double)rate, Display.Rate(rate), $"{processor.Approved} approved of {processor.Approved + processor.Declined} answers")
+            : new BarRow(processor.Processor, null, "No answers", "No issuer answered")),
+    ];
+
+    private IReadOnlyList<BarRow> FailureRows =>
+    [
+        .. report!.Processors.Select(processor => processor.FailureRate is { } rate
+            ? new BarRow(processor.Processor, (double)rate, Display.Rate(rate), $"{processor.Unavailable + processor.TimedOut + processor.Errors} failed of {processor.Attempts - processor.Pending} attempts")
+            : new BarRow(processor.Processor, null, "No attempts", "No attempt with an outcome")),
+    ];
+
+    private IReadOnlyList<BarRow> LatencyRows =>
+    [
+        .. report!.Processors.Select(processor => processor.P95LatencyMs is { } p95
+            ? new BarRow(processor.Processor, p95, "≤ " + Display.Latency(p95), $"Average {Display.Latency(processor.AverageLatencyMs)}")
+            : new BarRow(processor.Processor, null, "No answers", "No answers to time")),
+    ];
+
+    // Never shorter than 100 ms, so quick processors still get a readable axis.
+    private ChartScale LatencyScale => ChartScale.UpTo(report!.Processors.Select(processor => processor.P95LatencyMs ?? 0).DefaultIfEmpty(0).Max(), 100);
+
+    private static string RateTick(double tick) => (tick * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " %";
+
+    private static string LatencyTick(double tick) => Display.Latency((long)tick);
 
     private static string RangeName(LatencyBucket range) => range.UpToMs is { } upTo
         ? $"{Display.Latency(range.OverMs)}–{Display.Latency(upTo)}"
