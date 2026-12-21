@@ -1,0 +1,25 @@
+@inject NavigationManager Navigation
+
+@* Marks the current page for screen readers too (aria-current), not only with a color. A page's own addresses count:
+   a payment's details keep "Payments" current. *@
+<a href="@Href" class="@(IsCurrent ? "current" : null)" aria-current="@(IsCurrent ? "page" : null)">
+    <Icon Name="@Href" />
+    <span>@ChildContent</span>
+</a>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Href { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public RenderFragment ChildContent { get; set; } = default!;
+
+    private bool IsCurrent
+    {
+        get
+        {
+            var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0];
+            return path == Href || path.StartsWith(Href + "/", StringComparison.Ordinal);
+        }
+    }
+}

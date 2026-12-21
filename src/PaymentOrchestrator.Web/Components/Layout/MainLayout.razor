@@ -1,29 +1,44 @@
 @inherits LayoutComponentBase
 
-<header class="top">
-    <a class="brand" href="payments">Payment Orchestrator</a>
-    <nav>
-        <AuthorizeView>
-            <Authorized>
-                <a href="payments">Payments</a>
-                <a href="routing">Routing</a>
-                <a href="metrics">Metrics</a>
-                <a href="reconciliation">Reconciliation</a>
-                <span class="who">@context.User.Identity?.Name</span>
-                @* A post with the antiforgery token, never a link: another site cannot sign a person out. *@
-                <form method="post" action="sign-out">
-                    <AntiforgeryToken />
-                    <button type="submit" class="link">Sign out</button>
-                </form>
-            </Authorized>
-            <NotAuthorized>
-                <a href="sign-in">Sign in</a>
-                <a href="sign-up">Sign up</a>
-            </NotAuthorized>
-        </AuthorizeView>
-    </nav>
-</header>
+<a class="skip-link" href="#content">Skip to content</a>
 
-<main>
-    @Body
-</main>
+<AuthorizeView>
+    <Authorized>
+        <div class="shell">
+            <aside class="sidebar">
+                <a class="brand" href="payments"><BrandMark /><span>Payment Orchestrator</span></a>
+                <nav aria-label="Main">
+                    <SideNavLink Href="payments">Payments</SideNavLink>
+                    <SideNavLink Href="routing">Routing</SideNavLink>
+                    <SideNavLink Href="metrics">Metrics</SideNavLink>
+                    <SideNavLink Href="reconciliation">Reconciliation</SideNavLink>
+                </nav>
+                <div class="account">
+                    <span class="who" title="@context.User.Identity?.Name">@context.User.Identity?.Name</span>
+                    @* A post with the antiforgery token, never a link: another site cannot sign a person out. *@
+                    <form method="post" action="sign-out">
+                        <AntiforgeryToken />
+                        <button type="submit" class="secondary small">Sign out</button>
+                    </form>
+                </div>
+            </aside>
+            <main id="content" tabindex="-1">
+                @Body
+            </main>
+        </div>
+    </Authorized>
+    <NotAuthorized>
+        <div class="public">
+            <header class="public-top">
+                <a class="brand" href="sign-in"><BrandMark /><span>Payment Orchestrator</span></a>
+                <nav aria-label="Account">
+                    <a href="sign-in">Sign in</a>
+                    <a href="sign-up">Sign up</a>
+                </nav>
+            </header>
+            <main id="content" tabindex="-1">
+                @Body
+            </main>
+        </div>
+    </NotAuthorized>
+</AuthorizeView>

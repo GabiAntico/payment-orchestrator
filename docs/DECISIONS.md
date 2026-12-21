@@ -754,3 +754,19 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Deploying `develop`:** every merge would go live without a release.
   - **Azure App Service with SQL Server:** the target engine, but without a lasting free plan.
 - **Live since 2026-12-20:** the addresses are at the top of the README. Proxy hops on Render: D-044.
+
+## D-047 — The panel's visual system: hand-written CSS, the system's theme, one layout for every width
+
+- **Status:** Accepted · 2026-12-20
+- **Decision:**
+  - **One stylesheet, no framework** (`wwwroot/app.css`): color tokens as CSS variables, then the shell, then the components (cards, forms, buttons, badges, tables, messages). Pages use classes; colors live only in the tokens.
+  - **Light and dark follow the operating system** (`prefers-color-scheme`), with `color-scheme: light dark` so the browser's own controls (date pickers, selects, scrollbars) match. Every text color reaches the WCAG AA contrast of 4.5:1 on its background in both themes, and form controls' borders 3:1 (checked with a script, the ratios in the PR).
+  - **A sidebar on wide screens; the same sidebar becomes a top bar on narrow ones** (below 56rem): the brand and "Sign out" on one row, the page links on a row that scrolls sideways. Tables sit in a frame that scrolls sideways when they are wider than the page (the metrics, even on a laptop), instead of being cut or squeezed; on narrow screens their rows stay one line high.
+  - **The current page is marked with `aria-current="page"`,** not only with a color; a payment's details keep "Payments" current. A "Skip to content" link comes first on every page.
+  - **Statuses are badges** (`Badge`), colored by what they ask of the merchant: blue held and waiting for a capture, green collected, amber waiting for the processor, red did not go through, violet went back, grey closed. Circuits and discrepancy kinds use the same tones. The text always says the status, so nothing depends on telling colors apart.
+- **Reason:** the panel is the demo's face; it has to look like a product, read well at night and on a phone, and stay what D-039 chose: static server rendering, no JavaScript of its own.
+- **Rejected alternatives:**
+  - **A CSS framework (Bootstrap, Tailwind):** faster to start, but a large dependency or a build step for a few pages, and a look that is not the panel's own.
+  - **A theme switch in the page:** needs a cookie or a script, and repeats a choice the operating system already offers. It can be added later on top of the same tokens.
+  - **A menu button that opens the navigation on phones:** without a script it needs a checkbox trick or `<details>`, both awkward for screen readers. Four links fit in a row that scrolls.
+- **Follow-ups:** the home page (plan #44, 16b), charts in the metrics page (16c), the remaining pages on this system (16d).

@@ -44,7 +44,7 @@ else if (page is { Items.Count: 0 })
 }
 else if (page is not null)
 {
-    <table>
+    <div class="table-scroll"><table>
         <thead>
             <tr>
                 <th scope="col">Created (UTC)</th>
@@ -62,7 +62,7 @@ else if (page is not null)
                     <td>@Display.Time(payment.CreatedAt)</td>
                     <td class="amount">@Display.Money(payment.Amount, payment.Currency)</td>
                     <td>
-                        <span class="status status-@payment.Status.ToLowerInvariant()">@payment.Status</span>
+                        <Badge Text="@payment.Status" Tone="Display.PaymentTone(payment.Status)" />
                         @if (payment.StatusReason is not null)
                         {
                             <small>@payment.StatusReason</small>
@@ -74,7 +74,7 @@ else if (page is not null)
                 </tr>
             }
         </tbody>
-    </table>
+    </table></div>
 
     <nav class="pages">
         @if (query?.After is not null)

@@ -98,6 +98,36 @@ public static class Display
         _ => string.Create(CultureInfo.InvariantCulture, $"{milliseconds / 1000m:0.#} s"),
     };
 
+    /// <summary>
+    /// The badge color of a payment status, by what it asks of the merchant: green is money collected, blue is
+    /// held and waiting for a capture, amber is waiting for the processor, red did not go through, violet went back.
+    /// </summary>
+    public static Tone PaymentTone(string status) => status switch
+    {
+        "Authorized" => Tone.Info,
+        "Captured" => Tone.Success,
+        "Unknown" => Tone.Warning,
+        "Declined" or "Failed" => Tone.Danger,
+        "PartiallyRefunded" or "Refunded" => Tone.Refund,
+        _ => Tone.Neutral,
+    };
+
+    /// <summary>A processor's circuit: closed takes payments, half open is trying again, open skips it.</summary>
+    public static Tone CircuitTone(string circuit) => circuit switch
+    {
+        "Closed" => Tone.Success,
+        "HalfOpen" => Tone.Warning,
+        "Open" => Tone.Danger,
+        _ => Tone.Neutral,
+    };
+
+    /// <summary>Red when money is missing or wrong; amber when only the records or the fee disagree.</summary>
+    public static Tone DiscrepancyTone(string kind) => kind switch
+    {
+        "MissingInSettlement" or "AmountMismatch" or "StatusMismatch" => Tone.Danger,
+        _ => Tone.Warning,
+    };
+
     public static string Day(DateOnly? day) => day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
 
     /// <summary>What to tell the person when the API refused or could not answer: by the problem's code first.</summary>
@@ -127,4 +157,15 @@ public static class Display
             _ => "The service is not available right now. Try again in a moment.",
         };
     }
+}
+
+/// <summary>A badge's color, as a class of the stylesheet (<c>tone-info</c>…): each has a light and a dark version.</summary>
+public enum Tone
+{
+    Neutral,
+    Info,
+    Success,
+    Warning,
+    Danger,
+    Refund,
 }
