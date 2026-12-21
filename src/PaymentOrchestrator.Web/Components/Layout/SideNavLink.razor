@@ -3,7 +3,7 @@
 @* Marks the current page for screen readers too (aria-current), not only with a color. A page's own addresses count:
    a payment's details keep "Payments" current. *@
 <a href="@Href" class="@(IsCurrent ? "current" : null)" aria-current="@(IsCurrent ? "page" : null)">
-    <Icon Name="@Href" />
+    <Icon Name="@(Icon ?? Href)" />
     <span>@ChildContent</span>
 </a>
 
@@ -13,6 +13,10 @@
 
     [Parameter, EditorRequired]
     public RenderFragment ChildContent { get; set; } = default!;
+
+    /// <summary>The icon's name, when it is not the address: the overview lives at the root.</summary>
+    [Parameter]
+    public string? Icon { get; set; }
 
     private bool IsCurrent
     {

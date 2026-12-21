@@ -75,8 +75,6 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapRazorComponents<App>();
 
-app.MapGet("/", () => Results.LocalRedirect("/payments"));
-
 // A form post with the antiforgery token: another site cannot sign a person out.
 app.MapPost("/sign-out", async (HttpContext context, IAntiforgery antiforgery) =>
 {
