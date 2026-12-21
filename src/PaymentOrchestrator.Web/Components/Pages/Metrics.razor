@@ -33,7 +33,7 @@ else
         processor being down, silent or failing.
     </p>
 
-    <table class="metrics">
+    <div class="table-scroll"><table class="metrics">
         <thead>
             <tr>
                 <th>Processor</th>
@@ -71,7 +71,7 @@ else
                 </tr>
             }
         </tbody>
-    </table>
+    </table></div>
     <p class="hint">
         "Took over" counts the payments a processor received after another one was down: the failover. The p95 is an
         upper bound: 95 % of the answers took at most that long.
@@ -80,7 +80,7 @@ else
     <h2>Time to answer</h2>
     @if (report.Processors.FirstOrDefault()?.Latency is { Count: > 0 } ranges)
     {
-        <table class="metrics latency">
+        <div class="table-scroll"><table class="metrics latency">
             <thead>
                 <tr>
                     <th>Processor</th>
@@ -102,7 +102,7 @@ else
                     </tr>
                 }
             </tbody>
-        </table>
+        </table></div>
     }
 }
 

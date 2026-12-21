@@ -62,7 +62,7 @@ else if (page is { Items.Count: 0 })
 }
 else if (page is not null)
 {
-    <table>
+    <div class="table-scroll"><table>
         <thead>
             <tr>
                 <th scope="col">Settlement day</th>
@@ -81,7 +81,7 @@ else if (page is not null)
                 <tr data-discrepancy-id="@discrepancy.Id">
                     <td>@Display.Day(discrepancy.Day)</td>
                     <td><code>@discrepancy.Processor</code></td>
-                    <td><span class="kind kind-@discrepancy.Kind.ToLowerInvariant()">@Display.DiscrepancyKind(discrepancy.Kind)</span></td>
+                    <td><Badge Text="@Display.DiscrepancyKind(discrepancy.Kind)" Tone="Display.DiscrepancyTone(discrepancy.Kind)" /></td>
                     <td>@discrepancy.Operation</td>
                     <td class="amount">@Display.MoneyOrNone(discrepancy.ProcessorAmount, discrepancy.ProcessorCurrency)</td>
                     <td class="amount">@Display.MoneyOrNone(discrepancy.OurAmount, discrepancy.OurCurrency)</td>
@@ -90,7 +90,7 @@ else if (page is not null)
                 </tr>
             }
         </tbody>
-    </table>
+    </table></div>
 
     <nav class="pages">
         @if (query?.After is not null)
