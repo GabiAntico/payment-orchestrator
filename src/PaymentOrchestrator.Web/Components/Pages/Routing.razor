@@ -144,7 +144,7 @@ else
                     <td><code>@processor.Name</code></td>
                     <td>@string.Join(", ", processor.Currencies)</td>
                     <td>@Display.Fee(processor)</td>
-                    <td><Badge Text="@processor.Circuit" Tone="Display.CircuitTone(processor.Circuit)" /></td>
+                    <td><Badge Text="@Display.Words(processor.Circuit)" Tone="Display.CircuitTone(processor.Circuit)" /></td>
                 </tr>
             }
         </tbody>

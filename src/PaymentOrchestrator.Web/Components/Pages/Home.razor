@@ -80,7 +80,7 @@ else
             {
                 <li>
                     <a href="@PaymentsLink(status.Status)">
-                        <Badge Text="@status.Status" Tone="Display.PaymentTone(status.Status)" />
+                        <Badge Text="@Display.Words(status.Status)" Tone="Display.PaymentTone(status.Status)" />
                         <span>@Display.Count(status.Count)</span>
                     </a>
                 </li>
@@ -115,7 +115,7 @@ else
                     <tr data-payment-id="@payment.Id">
                         <td>@Display.Time(payment.CreatedAt)</td>
                         <td class="amount">@Display.Money(payment.Amount, payment.Currency)</td>
-                        <td><Badge Text="@payment.Status" Tone="Display.PaymentTone(payment.Status)" /></td>
+                        <td><Badge Text="@Display.Words(payment.Status)" Tone="Display.PaymentTone(payment.Status)" /></td>
                         <td>@payment.Processor</td>
                         <td><a href="payments/@payment.Id">Details</a></td>
                     </tr>
