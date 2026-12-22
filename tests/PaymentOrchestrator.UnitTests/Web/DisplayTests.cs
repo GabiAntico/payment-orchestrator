@@ -2,6 +2,7 @@ extern alias web;
 
 using Shouldly;
 using Display = web::PaymentOrchestrator.Web.Display;
+using Tone = web::PaymentOrchestrator.Web.Tone;
 
 namespace PaymentOrchestrator.UnitTests.Web;
 
@@ -59,5 +60,67 @@ public class DisplayTests
     public void Minor_units_are_shown_with_two_decimals(long minorUnits, string currency, string expected)
     {
         Display.Money(minorUnits, currency).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("Authorized", Tone.Info)]
+    [InlineData("Captured", Tone.Success)]
+    [InlineData("Unknown", Tone.Warning)]
+    [InlineData("Declined", Tone.Danger)]
+    [InlineData("Failed", Tone.Danger)]
+    [InlineData("PartiallyRefunded", Tone.Refund)]
+    [InlineData("Refunded", Tone.Refund)]
+    [InlineData("Voided", Tone.Neutral)]
+    [InlineData("Expired", Tone.Neutral)]
+    [InlineData("SomethingNew", Tone.Neutral)]
+    public void A_status_is_colored_by_what_it_asks_of_the_merchant(string status, Tone expected)
+    {
+        Display.PaymentTone(status).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("Closed", Tone.Success)]
+    [InlineData("HalfOpen", Tone.Warning)]
+    [InlineData("Open", Tone.Danger)]
+    public void A_circuit_is_green_when_it_takes_payments_and_red_when_it_skips_them(string circuit, Tone expected)
+    {
+        Display.CircuitTone(circuit).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("Succeeded", Tone.Success)]
+    [InlineData("Pending", Tone.Info)]
+    [InlineData("Failed", Tone.Danger)]
+    [InlineData("Skipped", Tone.Neutral)]
+    public void A_delivery_is_green_when_it_arrived_and_red_when_it_gave_up(string status, Tone expected)
+    {
+        Display.DeliveryTone(status).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("MissingInSettlement", Tone.Danger)]
+    [InlineData("AmountMismatch", Tone.Danger)]
+    [InlineData("StatusMismatch", Tone.Danger)]
+    [InlineData("FeeMismatch", Tone.Warning)]
+    [InlineData("MissingInOurRecords", Tone.Warning)]
+    public void A_discrepancy_is_red_when_money_is_missing_or_wrong(string kind, Tone expected)
+    {
+        Display.DiscrepancyTone(kind).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("Authorized", "Authorized")]
+    [InlineData("PartiallyRefunded", "Partially refunded")]
+    [InlineData("HalfOpen", "Half open")]
+    [InlineData("insufficient_funds", "insufficient funds")]
+    public void A_code_is_shown_in_words(string code, string expected)
+    {
+        Display.Words(code).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void A_short_id_is_the_end_of_the_id_because_ids_made_together_start_alike()
+    {
+        Display.ShortId(Guid.Parse("01a2962c-52f6-79b3-b9d4-f89deac2ee00")).ShouldBe("…eac2ee00");
     }
 }

@@ -17,7 +17,7 @@ else
 {
     <h1>
         @Display.Money(payment.Amount, payment.Currency)
-        <span class="status status-@payment.Status.ToLowerInvariant()">@payment.Status</span>
+        <Badge Text="@Display.Words(payment.Status)" Tone="Display.PaymentTone(payment.Status)" />
     </h1>
 
     @if (refunded is not null)
@@ -31,7 +31,7 @@ else
         @if (payment.StatusReason is not null)
         {
             <dt>Reason</dt>
-            <dd>@payment.StatusReason</dd>
+            <dd>@Display.Words(payment.StatusReason)</dd>
         }
         <dt>Processor</dt>
         <dd>@(payment.Processor ?? "None accepted it")</dd>
@@ -94,7 +94,7 @@ else
     }
     else
     {
-        <table>
+        <div class="table-scroll"><table>
             <thead>
                 <tr>
                     <th scope="col">Refunded (UTC)</th>
@@ -112,11 +112,11 @@ else
                     </tr>
                 }
             </tbody>
-        </table>
+        </table></div>
     }
 
     <h2>Attempts</h2>
-    <table>
+    <div class="table-scroll"><table>
         <thead>
             <tr>
                 <th scope="col">#</th>
@@ -136,7 +136,7 @@ else
                         @(attempt.Outcome ?? "No answer yet")
                         @if (attempt.Reason is not null)
                         {
-                            <small>@attempt.Reason</small>
+                            <small>@Display.Words(attempt.Reason)</small>
                         }
                     </td>
                     <td>@Display.Time(attempt.StartedAt)</td>
@@ -144,7 +144,7 @@ else
                 </tr>
             }
         </tbody>
-    </table>
+    </table></div>
 
     <h2>Events</h2>
     @if (events is null)

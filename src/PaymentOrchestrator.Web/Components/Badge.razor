@@ -1,0 +1,10 @@
+@* A status as a colored pill. The text carries the meaning, so nothing depends on telling the colors apart. *@
+<span class="badge tone-@Tone.ToString().ToLowerInvariant()">@Text</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = string.Empty;
+
+    [Parameter]
+    public Tone Tone { get; set; }
+}

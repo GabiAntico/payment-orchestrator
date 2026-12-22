@@ -69,7 +69,7 @@ else
         }
         else
         {
-            <table class="rules">
+            <div class="table-scroll"><table class="rules">
                 <thead>
                     <tr><th>#</th><th>Currency</th><th>From</th><th>Up to</th><th>Processors, in order</th><th></th></tr>
                 </thead>
@@ -118,7 +118,7 @@ else
                         </tr>
                     }
                 </tbody>
-            </table>
+            </table></div>
         }
 
         <p class="buttons">
@@ -133,7 +133,7 @@ else
     </form>
 
     <h2>Processors</h2>
-    <table class="processors">
+    <div class="table-scroll"><table class="processors">
         <thead>
             <tr><th>Name</th><th>Currencies</th><th>Fee</th><th>Circuit</th></tr>
         </thead>
@@ -144,11 +144,11 @@ else
                     <td><code>@processor.Name</code></td>
                     <td>@string.Join(", ", processor.Currencies)</td>
                     <td>@Display.Fee(processor)</td>
-                    <td><span class="circuit circuit-@processor.Circuit.ToLowerInvariant()">@processor.Circuit</span></td>
+                    <td><Badge Text="@Display.Words(processor.Circuit)" Tone="Display.CircuitTone(processor.Circuit)" /></td>
                 </tr>
             }
         </tbody>
-    </table>
+    </table></div>
     <p class="hint">An open circuit means the processor kept failing: payments skip it for a while, then try it again.</p>
 }
 

@@ -58,7 +58,7 @@
         }
 
         await PanelSession.SignInAsync(HttpContext, token);
-        Navigation.NavigateTo(ReturnUrls.LocalOr(ReturnUrl, "/payments"));
+        Navigation.NavigateTo(ReturnUrls.LocalOr(ReturnUrl, "/"));
     }
 
     private sealed class SignInInput

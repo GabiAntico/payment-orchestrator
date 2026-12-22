@@ -1,0 +1,214 @@
+@page "/"
+@attribute [Authorize]
+@inject PanelApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Overview · Payment Orchestrator</PageTitle>
+
+<h1>Overview</h1>
+
+@if (overview is null)
+{
+    <p class="error" role="alert">@error</p>
+}
+else
+{
+    <p class="hint">
+        The payments created in the last 7 days, @Display.Day(overview.From) to @Display.Day(overview.To) (UTC), in their
+        status now.
+    </p>
+
+    @* Stat tiles: a label, the figure, and what it counts. Money stays apart by currency, never converted (D-048). *@
+    <dl class="tiles">
+        <div class="tile">
+            <dt>Payments</dt>
+            <dd class="tile-value">@Display.Count(overview.Payments)</dd>
+            <dd class="tile-note"><a href="@PaymentsLink(null)">See them</a></dd>
+        </div>
+        <div class="tile">
+            <dt>Approval rate</dt>
+            <dd class="tile-value">@Display.Rate(overview.ApprovalRate)</dd>
+            <dd class="tile-note">Of the payments the issuers answered</dd>
+        </div>
+        <div class="tile">
+            <dt>Collected</dt>
+            @foreach (var amount in Amounts(volume => volume.Captured - volume.Refunded))
+            {
+                <dd class="tile-value">@amount</dd>
+            }
+            <dd class="tile-note">Captured, less refunds</dd>
+        </div>
+        <div class="tile">
+            <dt>Held</dt>
+            @foreach (var amount in Amounts(volume => volume.Held))
+            {
+                <dd class="tile-value">@amount</dd>
+            }
+            <dd class="tile-note">Authorized, waiting for a capture</dd>
+        </div>
+        <div class="tile">
+            <dt>Discrepancies</dt>
+            <dd class="tile-value">@Display.Count(overview.Discrepancies)</dd>
+            <dd class="tile-note"><a href="@ReconciliationLink">Review them</a></dd>
+        </div>
+    </dl>
+
+    <h2>Needs attention</h2>
+    @if (Attention.Count == 0)
+    {
+        <p class="empty">Nothing needs your attention.</p>
+    }
+    else
+    {
+        <ul class="attention">
+            @foreach (var item in Attention)
+            {
+                <li>
+                    <Badge Text="@item.Label" Tone="item.Tone" />
+                    <span class="attention-text">@item.Text</span>
+                    <a href="@item.Link">@item.Action</a>
+                </li>
+            }
+        </ul>
+    }
+
+    @if (overview.Payments > 0)
+    {
+        <h2>By status</h2>
+        <ul class="statuses">
+            @foreach (var status in overview.Statuses.Where(status => status.Count > 0))
+            {
+                <li>
+                    <a href="@PaymentsLink(status.Status)">
+                        <Badge Text="@Display.Words(status.Status)" Tone="Display.PaymentTone(status.Status)" />
+                        <span>@Display.Count(status.Count)</span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+
+    <h2>Latest payments</h2>
+    @if (latest is null)
+    {
+        <p class="error" role="alert">@Display.Error(latestResult!)</p>
+    }
+    else if (latest.Items.Count == 0)
+    {
+        <p class="empty">No payments yet. Create one with your API key: POST /api/v1/payments.</p>
+    }
+    else
+    {
+        <div class="table-scroll"><table>
+            <thead>
+                <tr>
+                    <th scope="col">Created (UTC)</th>
+                    <th scope="col">Amount</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Processor</th>
+                    <th scope="col"><span class="visually-hidden">Details</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var payment in latest.Items)
+                {
+                    <tr data-payment-id="@payment.Id">
+                        <td>@Display.Time(payment.CreatedAt)</td>
+                        <td class="amount">@Display.Money(payment.Amount, payment.Currency)</td>
+                        <td><Badge Text="@Display.Words(payment.Status)" Tone="Display.PaymentTone(payment.Status)" /></td>
+                        <td>@payment.Processor</td>
+                        <td><a href="payments/@payment.Id">Details</a></td>
+                    </tr>
+                }
+            </tbody>
+        </table></div>
+        <p><a href="payments">All payments</a></p>
+    }
+}
+
+@code {
+    private const int LatestCount = 5;
+
+    private Overview? overview;
+    private PaymentPage? latest;
+    private ApiResult<PaymentPage>? latestResult;
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private string Period => $"from={Display.Day(overview!.From)}&to={Display.Day(overview.To)}";
+
+    private string ReconciliationLink => $"reconciliation?{Period}";
+
+    private List<AttentionItem> Attention { get; set; } = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var accessToken = await PanelSession.AccessTokenAsync(HttpContext);
+        if (accessToken is null)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        // Both at once: neither needs the other.
+        var overviewCall = Api.GetOverviewAsync(accessToken, HttpContext.RequestAborted);
+        var latestCall = Api.ListPaymentsAsync(accessToken, new PaymentQuery(null, null, null, null), LatestCount, HttpContext.RequestAborted);
+        var result = await overviewCall;
+        latestResult = await latestCall;
+        if (result.Error is ApiError.Unauthorized || latestResult.Error is ApiError.Unauthorized)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        overview = result.Value;
+        latest = latestResult.Value;
+        error = overview is null ? Display.Error(result) : null;
+        if (overview is not null)
+        {
+            Attention = AttentionItems(overview);
+        }
+    }
+
+    private string PaymentsLink(string? status) => status is null ? $"payments?{Period}" : $"payments?status={status}&{Period}";
+
+    // An amount per currency, or a dash when there is none.
+    private IEnumerable<string> Amounts(Func<CurrencyVolume, long> amount)
+    {
+        var amounts = overview!.Volumes.Where(volume => amount(volume) != 0).Select(volume => Display.Money(amount(volume), volume.Currency)).ToList();
+        return amounts.Count == 0 ? ["—"] : amounts;
+    }
+
+    // What the merchant should look at, most urgent first; only what has something in it.
+    private List<AttentionItem> AttentionItems(Overview current)
+    {
+        long Count(string status) => current.Statuses.FirstOrDefault(item => item.Status == status)?.Count ?? 0;
+
+        var items = new List<AttentionItem>();
+        if (current.Discrepancies > 0)
+        {
+            items.Add(new("Discrepancies", Tone.Danger, $"{Display.Count(current.Discrepancies)} found by reconciliation: money missing or different from your records.", ReconciliationLink, "Review"));
+        }
+
+        if (Count("Authorized") is > 0 and var held)
+        {
+            items.Add(new("Authorized", Display.PaymentTone("Authorized"), $"{Display.Count(held)} to capture or void: an authorization expires 7 days after it was made.", PaymentsLink("Authorized"), "See them"));
+        }
+
+        if (Count("Unknown") is > 0 and var unknown)
+        {
+            items.Add(new("Unknown", Display.PaymentTone("Unknown"), $"{Display.Count(unknown)} waiting for the processor's answer: they settle on their own. Do not create them again.", PaymentsLink("Unknown"), "See them"));
+        }
+
+        if (Count("Failed") is > 0 and var failed)
+        {
+            items.Add(new("Failed", Display.PaymentTone("Failed"), $"{Display.Count(failed)} failed because every processor was down: nothing was charged.", PaymentsLink("Failed"), "See them"));
+        }
+
+        return items;
+    }
+
+    private sealed record AttentionItem(string Label, Tone Tone, string Text, string Link, string Action);
+}

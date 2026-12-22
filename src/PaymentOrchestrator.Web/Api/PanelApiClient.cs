@@ -118,6 +118,10 @@ public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logg
         return SendAsync<ProcessorMetricsReport>(() => Authorized(HttpMethod.Get, uri.ToString(), accessToken), cancellationToken);
     }
 
+    /// <summary>The merchant's activity over the last 7 days, today included (D-048).</summary>
+    public Task<ApiResult<Overview>> GetOverviewAsync(string accessToken, CancellationToken cancellationToken) =>
+        SendAsync<Overview>(() => Authorized(HttpMethod.Get, "api/v1/overview", accessToken), cancellationToken);
+
     /// <summary>A page of what reconciliation found about the merchant's payments, newest settlement day first.</summary>
     public Task<ApiResult<DiscrepancyPage>> ListDiscrepanciesAsync(
         string accessToken, DiscrepancyQuery query, int limit, CancellationToken cancellationToken)
@@ -142,6 +146,47 @@ public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logg
         return SendAsync<DiscrepancyPage>(() => Authorized(HttpMethod.Get, uri.ToString(), accessToken), cancellationToken);
     }
 
+    /// <summary>The merchant's webhook endpoint; <see cref="ApiError.NotFound"/> when it has none.</summary>
+    public Task<ApiResult<WebhookEndpoint>> GetWebhookEndpointAsync(string accessToken, CancellationToken cancellationToken) =>
+        SendAsync<WebhookEndpoint>(() => Authorized(HttpMethod.Get, "api/v1/webhook-endpoint", accessToken), cancellationToken);
+
+    /// <summary>Sets the endpoint's URL. Creating it answers with its secret, the only time it is shown; changing it keeps the secret.</summary>
+    public Task<ApiResult<WebhookEndpoint>> SetWebhookEndpointAsync(string accessToken, string url, CancellationToken cancellationToken) =>
+        SendAsync<WebhookEndpoint>(
+            () =>
+            {
+                var message = Authorized(HttpMethod.Put, "api/v1/webhook-endpoint", accessToken);
+                message.Content = JsonContent.Create(new SetWebhookEndpointRequest(url));
+                return message;
+            },
+            cancellationToken);
+
+    /// <summary>Stops delivering events; <see cref="ApiError.NotFound"/> when there was no endpoint.</summary>
+    public Task<ApiResult<Done>> DeleteWebhookEndpointAsync(string accessToken, CancellationToken cancellationToken) =>
+        SendAsync<Done>(() => Authorized(HttpMethod.Delete, "api/v1/webhook-endpoint", accessToken), cancellationToken);
+
+    /// <summary>A page of the merchant's webhook deliveries, newest first.</summary>
+    public Task<ApiResult<WebhookDeliveryPage>> ListWebhookDeliveriesAsync(
+        string accessToken, string? status, Guid? after, int limit, CancellationToken cancellationToken)
+    {
+        var uri = new StringBuilder("api/v1/webhook-events?limit=").Append(limit.ToString(CultureInfo.InvariantCulture));
+        if (status is not null)
+        {
+            uri.Append("&status=").Append(Uri.EscapeDataString(status));
+        }
+
+        if (after is { } cursor)
+        {
+            uri.Append("&after=").Append(cursor.ToString());
+        }
+
+        return SendAsync<WebhookDeliveryPage>(() => Authorized(HttpMethod.Get, uri.ToString(), accessToken), cancellationToken);
+    }
+
+    /// <summary>Sends an event again, with a new set of attempts; refused while it is still pending.</summary>
+    public Task<ApiResult<WebhookDelivery>> RedeliverAsync(string accessToken, Guid eventId, CancellationToken cancellationToken) =>
+        SendAsync<WebhookDelivery>(() => Authorized(HttpMethod.Post, $"api/v1/webhook-events/{eventId}/redeliver", accessToken), cancellationToken);
+
     private static RoutingRules WithETag(RoutingRules rules, HttpResponseMessage response) => rules with { ETag = response.Headers.ETag?.Tag };
 
     // read: what the value takes from the answer's headers, such as the ETag.
@@ -155,6 +200,11 @@ public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logg
             using var response = await http.SendAsync(request, cancellationToken);
             if (response.IsSuccessStatusCode)
             {
+                if (response.StatusCode == HttpStatusCode.NoContent && Done.Value is T done)
+                {
+                    return ApiResult<T>.Success(done);
+                }
+
                 var value = await response.Content.ReadFromJsonAsync<T>(cancellationToken);
                 return value is null
                     ? Unavailable<T>(request, "an empty body")

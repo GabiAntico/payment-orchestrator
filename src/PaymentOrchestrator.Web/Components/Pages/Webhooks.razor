@@ -1,0 +1,399 @@
+@page "/webhooks"
+@attribute [Authorize]
+@using System.Globalization
+@using Microsoft.Extensions.Options
+@inject PanelApiClient Api
+@inject IOptions<PanelApiOptions> Options
+@inject NavigationManager Navigation
+
+<PageTitle>Webhooks · Payment Orchestrator</PageTitle>
+
+<h1>Webhooks</h1>
+<p class="hint">
+    Every change to a payment is sent to your endpoint as an event, signed with its secret (Standard Webhooks). An
+    event your endpoint does not accept is tried again later, up to 8 times; after that you can send it again here.
+</p>
+
+@if (SavedParameter)
+{
+    <p class="notice" role="status">Endpoint saved. Its secret stays the same.</p>
+}
+@if (RemovedParameter)
+{
+    <p class="notice" role="status">Endpoint removed: no events are delivered until you set one again.</p>
+}
+@if (RedeliveredParameter is { } redelivered)
+{
+    <p class="notice" role="status">Event <code>@Display.ShortId(redelivered)</code> goes out again within seconds.</p>
+}
+
+@* Every form a request may post is on the page whatever it shows: a form that is not rendered cannot be handled,
+   and the list or the endpoint may have changed since the page was opened (another tab, the delivery job). *@
+<h2>Endpoint</h2>
+@if (endpointLoadError is not null)
+{
+    <p class="error" role="alert">@endpointLoadError</p>
+}
+else if (endpoint?.Secret is { } secret)
+{
+    @* Only in the answer that creates the endpoint, and never stored by the panel: no page can show it again (D-052). *@
+    <div class="card wide secret" role="status">
+        <p>Endpoint created. This is its secret, to verify the signature of every event:</p>
+        <p><code id="webhook-secret">@secret</code></p>
+        <p><strong>Copy it now and keep it safe: it is not shown again.</strong> To get a new one, remove the endpoint and set it again.</p>
+    </div>
+}
+else if (endpoint is not null)
+{
+    <dl class="facts">
+        <dt>URL</dt>
+        <dd><code id="webhook-url">@endpoint.Url</code></dd>
+        <dt>Set</dt>
+        <dd>@Display.Time(endpoint.CreatedAt)</dd>
+        <dt>Changed</dt>
+        <dd>@Display.Time(endpoint.UpdatedAt)</dd>
+    </dl>
+}
+else
+{
+    <p class="empty">No endpoint: payment events are not delivered anywhere.</p>
+}
+
+@if (endpointError is not null)
+{
+    <p class="error" role="alert">@endpointError</p>
+}
+<div class="endpoint-forms">
+<EditForm Model="Input" FormName="endpoint" OnValidSubmit="SaveAsync" method="post" class="card">
+    <DataAnnotationsValidator />
+    <label>
+        @(endpoint is null ? "URL" : "New URL")
+        <InputText type="url" @bind-Value="Input.Url" placeholder="https://shop.example.com/webhooks/payments" autocomplete="off" />
+    </label>
+    <ValidationMessage For="() => Input.Url" />
+    <p class="hint">An https URL on a public host. Changing it keeps the secret.</p>
+    <button type="submit">@(endpoint is null ? "Set endpoint" : "Change URL")</button>
+</EditForm>
+
+@if (endpoint is not null || Posted("remove-endpoint"))
+{
+    <EditForm Model="Removal" FormName="remove-endpoint" OnSubmit="RemoveAsync" method="post" class="card">
+        @if (removeError is not null)
+        {
+            <p class="error" role="alert">@removeError</p>
+        }
+        <label class="check">
+            <InputCheckbox @bind-Value="Removal.Confirmed" />
+            Stop delivering events. A new endpoint gets a new secret.
+        </label>
+        <button type="submit" class="secondary">Remove endpoint</button>
+    </EditForm>
+}
+</div>
+
+<h2>Deliveries</h2>
+<form method="get" class="filters">
+    <label>
+        Status
+        <select name="status">
+            <option value="">Any</option>
+            @foreach (var status in Statuses)
+            {
+                <option value="@status" selected="@(status == Status)">@Display.Words(status)</option>
+            }
+        </select>
+    </label>
+    <button type="submit">Filter</button>
+    <a href="webhooks">Clear</a>
+</form>
+
+@* One form for the list: each button sends its own event's id. *@
+<form method="post" @formname="redeliver" @onsubmit="RedeliverAsync">
+    <AntiforgeryToken />
+    @if (redeliverError is not null)
+    {
+        <p class="error" role="alert">@redeliverError</p>
+    }
+    @if (deliveries is null)
+    {
+        <p class="error">@deliveriesError</p>
+    }
+    else if (deliveries.Items.Count == 0)
+    {
+        <p class="empty">@(Status is null ? "No events yet: they appear when your payments change." : "No deliveries match this filter.")</p>
+    }
+    else
+    {
+        <div class="table-scroll"><table>
+            <thead>
+                <tr>
+                    <th scope="col">Event</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Attempts</th>
+                    <th scope="col">Last answer</th>
+                    <th scope="col">When (UTC)</th>
+                    <th scope="col">Payment</th>
+                    <th scope="col"><span class="visually-hidden">Actions</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var delivery in deliveries.Items)
+                {
+                    <tr data-event-id="@delivery.EventId">
+                        <td><code>@delivery.Type</code></td>
+                        <td><Badge Text="@Display.Words(delivery.Status)" Tone="Display.DeliveryTone(delivery.Status)" /></td>
+                        <td class="amount">@delivery.Attempts</td>
+                        <td>
+                            @(delivery.LastResponseStatus is { } answered ? $"HTTP {answered}" : delivery.LastAttemptAt is null ? "—" : "No answer")
+                            @if (delivery.LastError is not null && delivery.Status != "Succeeded")
+                            {
+                                <small>@delivery.LastError</small>
+                            }
+                        </td>
+                        <td>@When(delivery)</td>
+                        <td><a href="payments/@delivery.PaymentId"><code>@Display.ShortId(delivery.PaymentId)</code></a></td>
+                        <td>
+                            @* A pending event goes out on its own: the API refuses to send it twice at once. *@
+                            @if (delivery.Status != "Pending")
+                            {
+                                <button type="submit" class="small secondary" name="EventId" value="@delivery.EventId">Send again</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table></div>
+    }
+</form>
+
+@if (deliveries is not null)
+{
+    <nav class="pages">
+        @if (After is not null)
+        {
+            <a href="@PageLink(null)">First page</a>
+        }
+        @if (deliveries.NextAfter is { } nextAfter)
+        {
+            <a href="@PageLink(nextAfter)" rel="next">Next page</a>
+        }
+    </nav>
+}
+
+@code {
+    // The delivery statuses, as the API names them.
+    private static readonly string[] Statuses = ["Pending", "Succeeded", "Failed", "Skipped"];
+
+    private WebhookEndpoint? endpoint;
+    private WebhookDeliveryPage? deliveries;
+    private string? endpointLoadError;
+    private string? endpointError;
+    private string? removeError;
+    private string? redeliverError;
+    private string? deliveriesError;
+    private string? accessToken;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "endpoint")]
+    private EndpointInput Input { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "remove-endpoint")]
+    private RemovalInput Removal { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "redeliver")]
+    private Guid? EventId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "status")]
+    private string? StatusParameter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "after")]
+    private string? AfterParameter { get; set; }
+
+    // After a change the page is opened again with what happened: a reload shows it, never sends the form again.
+    [SupplyParameterFromQuery(Name = "saved")]
+    private bool SavedParameter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "removed")]
+    private bool RemovedParameter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "redelivered")]
+    private Guid? RedeliveredParameter { get; set; }
+
+    private string? Status => Statuses.Contains(StatusParameter) ? StatusParameter : null;
+
+    private Guid? After => Guid.TryParse(AfterParameter, CultureInfo.InvariantCulture, out var after) ? after : null;
+
+    // Runs on every request, a form post included, before the form is handled.
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        Removal ??= new();
+        accessToken = await PanelSession.AccessTokenAsync(HttpContext);
+        if (accessToken is null)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        var found = await Api.GetWebhookEndpointAsync(accessToken, HttpContext.RequestAborted);
+        if (found.Error is ApiError.Unauthorized)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        endpoint = found.Value;
+        endpointLoadError = found.Error is null or ApiError.NotFound ? null : Display.Error(found);
+
+        if (!string.IsNullOrEmpty(StatusParameter) && Status is null
+            || !string.IsNullOrEmpty(AfterParameter) && After is null)
+        {
+            deliveriesError = "Check the filter: an unknown status or page.";
+            return;
+        }
+
+        var listed = await Api.ListWebhookDeliveriesAsync(accessToken, Status, After, Options.Value.PageSize, HttpContext.RequestAborted);
+        deliveries = listed.Value;
+        deliveriesError = deliveries is null ? Display.Error(listed) : null;
+    }
+
+    // Whether this request is the given form's post.
+    private bool Posted(string form) =>
+        HttpMethods.IsPost(HttpContext.Request.Method)
+        && HttpContext.Request.HasFormContentType
+        && HttpContext.Request.Form["_handler"] == form;
+
+    private async Task SaveAsync()
+    {
+        if (accessToken is null)
+        {
+            return;
+        }
+
+        var url = Input.Url.Trim();
+        // Only the shape here: which schemes and hosts are allowed is the API's rule (D-029), with http for local work.
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed) || parsed.Scheme is not ("https" or "http"))
+        {
+            endpointError = "Enter a whole URL, such as https://shop.example.com/webhooks/payments.";
+            return;
+        }
+
+        var result = await Api.SetWebhookEndpointAsync(accessToken, url, HttpContext.RequestAborted);
+        if (result.Value is { Secret: not null } created)
+        {
+            // Shown in this answer and nowhere else: a redirect would lose it (D-052).
+            endpoint = created;
+            Input.Url = string.Empty;
+            return;
+        }
+
+        if (result.Value is not null)
+        {
+            Navigation.NavigateTo("/webhooks?saved=true");
+            return;
+        }
+
+        if (result.Error is ApiError.Unauthorized)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        endpointError = Changed(result) ?? Display.Error(result);
+    }
+
+    private async Task RemoveAsync()
+    {
+        if (accessToken is null)
+        {
+            return;
+        }
+
+        if (!Removal.Confirmed)
+        {
+            removeError = "Tick the box to confirm: removing the endpoint stops the deliveries.";
+            return;
+        }
+
+        var result = await Api.DeleteWebhookEndpointAsync(accessToken, HttpContext.RequestAborted);
+        if (result.Value is not null || result.Error is ApiError.NotFound)
+        {
+            // Gone either way: removed now, or by another request just before.
+            Navigation.NavigateTo("/webhooks?removed=true");
+            return;
+        }
+
+        if (result.Error is ApiError.Unauthorized)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        removeError = Changed(result) ?? Display.Error(result);
+    }
+
+    private async Task RedeliverAsync()
+    {
+        if (accessToken is null || EventId is not { } eventId)
+        {
+            return;
+        }
+
+        var result = await Api.RedeliverAsync(accessToken, eventId, HttpContext.RequestAborted);
+        if (result.Value is not null)
+        {
+            Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("redelivered", eventId.ToString()));
+            return;
+        }
+
+        if (result.Error is ApiError.Unauthorized)
+        {
+            await PanelSession.SignInAgainAsync(HttpContext, Navigation);
+            return;
+        }
+
+        redeliverError = result.Error is ApiError.NotFound
+            ? "That event does not exist."
+            : Changed(result) ?? Display.Error(result);
+    }
+
+    // Another request or a delivery attempt changed the same thing at the same moment.
+    private static string? Changed<T>(ApiResult<T> result)
+        where T : class =>
+        result.Code == "concurrency_conflict" ? "It changed at the same moment. Reload the page and try again." : null;
+
+    private static string When(WebhookDelivery delivery) => delivery switch
+    {
+        { Status: "Succeeded", DeliveredAt: { } at } => "Delivered " + Display.Time(at),
+        { Status: "Pending", NextAttemptAt: { } at } => "Next try " + Display.Time(at),
+        { Status: "Failed", LastAttemptAt: { } at } => "Gave up " + Display.Time(at),
+        _ => "Created " + Display.Time(delivery.CreatedAt),
+    };
+
+    // This page with the same filter, from the given event on.
+    private string PageLink(Guid? after) =>
+        Navigation.GetUriWithQueryParameters(
+            Navigation.Uri,
+            new Dictionary<string, object?>
+            {
+                ["status"] = Status,
+                ["after"] = after?.ToString(),
+                ["saved"] = null,
+                ["removed"] = null,
+                ["redelivered"] = null,
+            });
+
+    private sealed class EndpointInput
+    {
+        [Required(ErrorMessage = "Enter the URL of your endpoint.")]
+        [StringLength(500, ErrorMessage = "At most 500 characters.")]
+        public string Url { get; set; } = string.Empty;
+    }
+
+    private sealed class RemovalInput
+    {
+        public bool Confirmed { get; set; }
+    }
+}

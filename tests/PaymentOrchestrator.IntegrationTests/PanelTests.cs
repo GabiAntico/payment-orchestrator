@@ -84,9 +84,9 @@ public sealed class PanelTests : IAsyncDisposable
 
     [Theory]
     [InlineData("/payments?status=Declined", "/payments?status=Declined")]
-    [InlineData("https://evil.example/", "/payments")]
-    [InlineData("//evil.example/", "/payments")]
-    [InlineData("/\\evil.example/", "/payments")]
+    [InlineData("https://evil.example/", "/")]
+    [InlineData("//evil.example/", "/")]
+    [InlineData("/\\evil.example/", "/")]
     public async Task Signing_in_goes_back_only_to_a_panel_page(string returnUrl, string expected)
     {
         var email = await SignUpThroughTheApiAsync();
@@ -116,7 +116,7 @@ public sealed class PanelTests : IAsyncDisposable
 
         var declinedOnly = await browser.ReadPageAsync("/payments?status=Declined&from=&to=");
         PanelPages.PaymentIds(declinedOnly).ShouldBe([declined.Id]);
-        declinedOnly.ShouldContain("insufficient_funds");
+        declinedOnly.ShouldContain("insufficient funds");
 
         (await browser.ReadPageAsync("/payments?status=Captured")).ShouldContain("No payments match these filters.");
         (await browser.ReadPageAsync("/payments?status=Settled")).ShouldContain("Check the filters");

@@ -32,11 +32,14 @@ public sealed class PanelPaymentTests : IAsyncDisposable
         var payment = await merchant.CapturedPaymentAsync();
         (await RefundThroughTheApiAsync(merchant, payment.Id, 300)).StatusCode.ShouldBe(HttpStatusCode.Created);
 
-        (await browser.ReadPageAsync("/payments")).ShouldContain($"href=\"payments/{payment.Id}\"");
+        // In the list, the amount opens the payment, and the id's end tells it apart (D-051).
+        var list = WebUtility.HtmlDecode(await browser.ReadPageAsync("/payments"));
+        list.ShouldContain($"<a href=\"payments/{payment.Id}\">10.50 USD</a>");
+        list.ShouldContain($"<code title=\"{payment.Id}\">…{payment.Id.ToString()[^8..]}</code>");
         var html = await browser.ReadPageAsync($"/payments/{payment.Id}");
 
         html.ShouldContain("10.50 USD");
-        html.ShouldContain("PartiallyRefunded");
+        html.ShouldContain(">Partially refunded</span>");  // The status as people read it.
         html.ShouldContain("3.00 USD");
         html.ShouldContain(payment.PaymentMethodToken);
         html.ShouldContain($"<td>{payment.Processor}</td>");

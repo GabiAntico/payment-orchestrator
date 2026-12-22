@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using PaymentOrchestrator.Web.Api;
 
 namespace PaymentOrchestrator.Web;
@@ -98,6 +99,78 @@ public static class Display
         _ => string.Create(CultureInfo.InvariantCulture, $"{milliseconds / 1000m:0.#} s"),
     };
 
+    /// <summary>
+    /// The badge color of a payment status, by what it asks of the merchant: green is money collected, blue is
+    /// held and waiting for a capture, amber is waiting for the processor, red did not go through, violet went back.
+    /// </summary>
+    public static Tone PaymentTone(string status) => status switch
+    {
+        "Authorized" => Tone.Info,
+        "Captured" => Tone.Success,
+        "Unknown" => Tone.Warning,
+        "Declined" or "Failed" => Tone.Danger,
+        "PartiallyRefunded" or "Refunded" => Tone.Refund,
+        _ => Tone.Neutral,
+    };
+
+    /// <summary>A processor's circuit: closed takes payments, half open is trying again, open skips it.</summary>
+    public static Tone CircuitTone(string circuit) => circuit switch
+    {
+        "Closed" => Tone.Success,
+        "HalfOpen" => Tone.Warning,
+        "Open" => Tone.Danger,
+        _ => Tone.Neutral,
+    };
+
+    /// <summary>Red when money is missing or wrong; amber when only the records or the fee disagree.</summary>
+    public static Tone DiscrepancyTone(string kind) => kind switch
+    {
+        "MissingInSettlement" or "AmountMismatch" or "StatusMismatch" => Tone.Danger,
+        _ => Tone.Warning,
+    };
+
+    /// <summary>A webhook delivery: green reached the endpoint, blue is still trying, red gave up, gray had nowhere to go.</summary>
+    public static Tone DeliveryTone(string status) => status switch
+    {
+        "Succeeded" => Tone.Success,
+        "Pending" => Tone.Info,
+        "Failed" => Tone.Danger,
+        _ => Tone.Neutral,
+    };
+
+    /// <summary>A status code as people read it: "PartiallyRefunded" is "Partially refunded", "insufficient_funds" is "insufficient funds".</summary>
+    public static string Words(string code)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        var words = new StringBuilder(code.Length + 4);
+        for (var i = 0; i < code.Length; i++)
+        {
+            if (code[i] == '_')
+            {
+                words.Append(' ');
+            }
+            else if (i > 0 && char.IsUpper(code[i]))
+            {
+                words.Append(' ').Append(char.ToLowerInvariant(code[i]));
+            }
+            else
+            {
+                words.Append(code[i]);
+            }
+        }
+
+        return words.ToString();
+    }
+
+    /// <summary>
+    /// An id's last characters, enough to tell payments apart in a list. Not its first: ids start with their creation
+    /// time (version 7), so payments made together share them.
+    /// </summary>
+    public static string ShortId(Guid id) => "…" + id.ToString()[^8..];
+
+    /// <summary>A count with thousands separators: "1,284".</summary>
+    public static string Count(long count) => count.ToString("N0", CultureInfo.InvariantCulture);
+
     public static string Day(DateOnly? day) => day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
 
     /// <summary>What to tell the person when the API refused or could not answer: by the problem's code first.</summary>
@@ -119,6 +192,9 @@ public static class Display
             (_, "routing.too_many_rules") => "At most 20 rules.",
             (_, "routing.unknown_processor") => "One of the processors no longer exists. Reload the page.",
             (_, "routing.processor_does_not_accept_currency") => "A processor does not accept its rule's currency.",
+            (_, "webhook.invalid_url") => "Use an https URL on a public host: addresses on private networks, such as localhost, are refused.",
+            (_, "webhook.delivery_pending") => "This event is still being delivered: it goes out on its own.",
+            (_, "webhook.no_endpoint") => "Set an endpoint first: there is nowhere to deliver the event.",
             (_, "concurrency_conflict") => "The payment changed at the same moment. Reload the page and try again.",
             (ApiError.Unauthorized, _) => "The email or the password is wrong.",
             (ApiError.TooManyRequests, _) => "Too many attempts. Wait a minute and try again.",
@@ -127,4 +203,15 @@ public static class Display
             _ => "The service is not available right now. Try again in a moment.",
         };
     }
+}
+
+/// <summary>A badge's color, as a class of the stylesheet (<c>tone-info</c>…): each has a light and a dark version.</summary>
+public enum Tone
+{
+    Neutral,
+    Info,
+    Success,
+    Warning,
+    Danger,
+    Refund,
 }

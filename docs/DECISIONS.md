@@ -699,13 +699,14 @@ Architecture, technology and process decisions, with the reasoning behind them. 
     - the panel's redirects (to sign in) use `https`, the scheme the person used.
     - Only the last address of `X-Forwarded-For` counts, the one the proxy appended. A client can send the header, but cannot choose the address it is counted under.
     - This is safe only where the apps can be reached through the proxy alone, as on the hosting platform. Anywhere else the switch stays off and the header is ignored.
-    - **How many proxies append** is the API's setting `ForwardedHeaders:ForwardLimit`, 1 unless set. Render sits behind a content delivery network, so two proxies append: on the live demo, with 1, one client's requests fell under several addresses (the network's edges) and got several budgets. The Blueprint sets 2; on the live demo one client still got several budgets with it, so the chain is not yet understood. Addresses a client sends itself come before both and never count. Too high a value is unsafe the other way: a client could add addresses of its own and choose the one counted. A value below 1 stops the API.
+    - **How many proxies append** is the API's setting `ForwardedHeaders:ForwardLimit`, 1 unless set. Render sits behind a content delivery network, so two proxies append: on the live demo, with 1, one client's requests fell under several addresses (the network's edges) and got several budgets. The guess of 2 still gave one client several budgets. The diagnostic below measured the chain on the live demo (2026-12-20): for requests from one machine, `X-Forwarded-For` held three entries, the client first and the same every time, then one that changed on every request and one among a few (Render's proxies); an address the client sent itself came before all three; `CF-Connecting-IP` and `True-Client-IP` held the client too. The Blueprint sets 3. Addresses a client sends itself come before all of them and never count. Too high a value is unsafe the other way: a client could add addresses of its own and choose the one counted. A value below 1 stops the API.
     - **A diagnostic of the chain**, off unless `ForwardedHeaders:LogChain` is true, logs for each request the connection's peer, every `X-Forwarded-For` entry and the content delivery network's client headers (`CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`), before they are rewritten. Each address becomes a short tag (an HMAC keyed with a secret made at start), so the logs show which position stays the same for one client without holding any address.
   - **The panel's Data Protection keys** (they encrypt the session cookie and sign the antiforgery tokens) are kept in the directory `DataProtection:KeysDirectory` when it is set, under a fixed application name. Docker Compose keeps them in a volume, so rebuilding the panel keeps people signed in. Without the setting they stay in the container, as before.
   - **On the free hosting tier the keys stay in the container:** it has no persistent disk. A restart or a deploy signs people out, which costs signing in again; a session lasts an hour at most anyway (D-039).
 - **Reason:** behind a proxy, every request seems to come from the proxy over plain HTTP. Without trusting it, one client could spend every anonymous caller's budget, and the panel would send people to `http` addresses.
 - **Rejected alternatives:**
   - **Listing the proxy's addresses (known proxies):** stricter, but the platform does not publish them.
+  - **The content delivery network's client header (`CF-Connecting-IP`):** it holds the client on Render today, but it trusts one vendor's header, and needs code; the number of proxies is the standard setting, changed in the environment.
   - **The keys in the database:** the panel would need the database's credentials, which it does not have by design (D-039), to keep sessions of an hour at most; and the keys would be stored unencrypted next to the data.
   - **A fixed key ring from a secret:** it means writing Data Protection's key format by hand, and the keys would never rotate.
 - **Follow-ups:**
@@ -753,3 +754,100 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Deploying `develop`:** every merge would go live without a release.
   - **Azure App Service with SQL Server:** the target engine, but without a lasting free plan.
 - **Live since 2026-12-20:** the addresses are at the top of the README. Proxy hops on Render: D-044.
+
+## D-047 — The panel's visual system: hand-written CSS, the system's theme, one layout for every width
+
+- **Status:** Accepted · 2026-12-20
+- **Decision:**
+  - **One stylesheet, no framework** (`wwwroot/app.css`): color tokens as CSS variables, then the shell, then the components (cards, forms, buttons, badges, tables, messages). Pages use classes; colors live only in the tokens.
+  - **Light and dark follow the operating system** (`prefers-color-scheme`), with `color-scheme: light dark` so the browser's own controls (date pickers, selects, scrollbars) match. Every text color reaches the WCAG AA contrast of 4.5:1 on its background in both themes, and form controls' borders 3:1 (checked with a script, the ratios in the PR).
+  - **A sidebar on wide screens; the same sidebar becomes a top bar on narrow ones** (below 56rem): the brand and "Sign out" on one row, the page links on a row that scrolls sideways. Tables sit in a frame that scrolls sideways when they are wider than the page (the metrics, even on a laptop), instead of being cut or squeezed; on narrow screens their rows stay one line high.
+  - **The current page is marked with `aria-current="page"`,** not only with a color; a payment's details keep "Payments" current. A "Skip to content" link comes first on every page.
+  - **Statuses are badges** (`Badge`), colored by what they ask of the merchant: blue held and waiting for a capture, green collected, amber waiting for the processor, red did not go through, violet went back, grey closed. Circuits and discrepancy kinds use the same tones. The text always says the status, so nothing depends on telling colors apart.
+- **Reason:** the panel is the demo's face; it has to look like a product, read well at night and on a phone, and stay what D-039 chose: static server rendering, no JavaScript of its own.
+- **Rejected alternatives:**
+  - **A CSS framework (Bootstrap, Tailwind):** faster to start, but a large dependency or a build step for a few pages, and a look that is not the panel's own.
+  - **A theme switch in the page:** needs a cookie or a script, and repeats a choice the operating system already offers. It can be added later on top of the same tokens.
+  - **A menu button that opens the navigation on phones:** without a script it needs a checkbox trick or `<details>`, both awkward for screen readers. Four links fit in a row that scrolls.
+- **Follow-ups:** the home page (plan #44, 16b), charts in the metrics page (16c), the remaining pages on this system (16d).
+
+## D-048 — An overview of the merchant's activity, counted by the database
+
+- **Status:** Accepted · 2026-12-20
+- **Decision:**
+  - **`GET /api/v1/overview`** answers, for some UTC days (by default the last 7, at most 92, as the metrics of D-042): how many payments the merchant created, how many are in each status now, the approval rate, the money per currency and the discrepancies of those settlement days.
+  - **One grouped query for the payments** (Dapper, SQL that runs unchanged on both engines): a row per status and currency, however many payments there are. The Application layer turns the rows into the overview, so its rules are tested without a database. The discrepancies are counted with EF Core, joined to their run's settlement day.
+  - **The approval rate is by payment,** not by attempt as in the metrics: of the payments the issuer answered, how many it approved, whatever happened after (captured, voided, expired, refunded). A payment that failed over counts once. Pending, failed and unknown payments are left out: no issuer answered them.
+  - **Money stays apart by currency,** never converted: held (authorized and not captured: it expires if nobody captures it), captured (before refunds) and refunded. The panel shows what was collected as captured minus refunded.
+- **Reason:** the panel's home page (plan #44, 16b) needs a few totals at a glance. Adding them up from the paged payments list would take many requests and grow with the merchant's volume.
+- **Rejected alternatives:**
+  - **Totals in the payments list's response:** mixes a page of payments with a report, and every page would pay for it.
+  - **Stored counters updated with each payment:** instant to read, but one more thing to keep right on every status change; a grouped query over an indexed range is quick enough at this size.
+- **Follow-ups:** a comparison with the previous period; the overview per processor is the metrics page.
+
+## D-049 — The panel's home page: stat tiles and what needs attention
+
+- **Status:** Accepted · 2026-12-20
+- **Decision:**
+  - **The panel opens on an overview** (`/`) of the last 7 days, from the API's overview (D-048) and the 5 latest payments, both asked at once. Signing in goes there, unless the person was on their way to another page.
+  - **Stat tiles,** each a label, its figure and what it counts: payments, approval rate, collected (captured less refunds), held (authorized, waiting for a capture), discrepancies. Money shows one line per currency, never added across currencies. A number is a tile, not a chart: a single figure reads faster than a bar.
+  - **"Needs attention"** lists only what has something in it, most urgent first: discrepancies, payments to capture or void before they expire, unknown ones (which settle on their own: not to be created again), failed ones. Each links to the filtered list or to reconciliation, for the same days. With nothing in it, it says so.
+  - **By status:** a pill per status that has payments, with its count, linking to the payments list filtered by that status and those days.
+  - The tiles are a description list (`<dl>`), so a screen reader reads each label with its figure.
+- **Reason:** a merchant opening the panel should see at once how the week went and what to do next, without opening each page.
+- **Rejected alternatives:**
+  - **A chart of the statuses:** ten statuses are too many parts for one figure, and the counts are what the merchant acts on. The charts go in the metrics page (plan #44, 16c).
+  - **A period filter on the home page:** the payments and metrics pages already have one; the home page answers one question, "how is this week going".
+
+## D-050 — Charts in the metrics page: bars drawn with HTML and CSS on the server
+
+- **Status:** Accepted · 2026-12-21
+- **Decision:**
+  - **Three horizontal bar charts** above the metrics tables: approval rate, failure rate and time to answer (p95), one bar per processor, in the same order as the tables, so a processor sits on the same row in every chart. Comparing a few values is what bars on one baseline do best; the exact numbers stay in the tables below, which are the charts' table view.
+  - **One series, one color:** slot 1 of a data palette validated for color-blind readers, run against the panel's own surfaces (`#257de0` on white, `#338ced` on the dark surface; both pass every check, contrast at least 3:1). No colors by rank or by good and bad: the title says what is measured.
+  - **The marks follow fixed rules:** bars 16px thick, square at the zero baseline and rounded at the data end; the value at the tip, one number; hairline gridlines at round ticks (rates every 25 %, time in about three steps of 1, 2, 2.5 or 5 times a power of ten, so their labels fit a narrow chart, never shorter than 100 ms); a processor with no data draws no bar and says why.
+  - **HTML and CSS, not SVG:** a bar is an element whose width is its value as a percentage. Text stays at reading size on any screen, where a scaled SVG would shrink its labels on a phone; the layout is a CSS grid, and nothing runs in the browser (D-039).
+  - **Accessible without seeing or hovering:** each chart is an image to screen readers, named with all its values ("Approval rate: alpha 50.0 %, bravo No answers, …"); hovering a bar shows what it is made of ("1 approved of 2 answers"), which the table also gives.
+- **Reason:** the table of 12 columns answers every question but no question at a glance; which processor approves least, fails most or answers slowest should be visible before reading a number.
+- **Rejected alternatives:**
+  - **A charting library (Chart.js, ApexCharts):** JavaScript in a panel that runs none, for three bar charts.
+  - **One stacked bar of outcomes per processor:** shows everything at once, but six colors for six outcomes, and rates are what the merchant compares.
+  - **A latency histogram per processor:** its shape matters less than the p95, and the table below keeps every range.
+
+## D-051 — The panel shows codes in words, and lists lead with what a person looks for
+
+- **Status:** Accepted · 2026-12-21
+- **Decision:**
+  - **Codes in words:** statuses, circuit states and decline reasons are shown as words ("Partially refunded", "Half open", "insufficient funds"). The API keeps its codes (`PartiallyRefunded`, `insufficient_funds`): they are a contract; the panel is read by people. The status filter's options read the same way and still send the code.
+  - **The payments list leads with amount and status,** then the creation time, what was refunded and the processor. On a phone the table scrolls sideways, so its first columns are the ones in view.
+  - **The amount opens the payment:** it is the first column, so the link is in view on a phone too.
+  - **A payment in the list is told apart by its id's last 8 characters** ("…eac2ee00"); hovering shows the whole id, and so does the payment's page. Not the first ones: ids are version 7 GUIDs, which start with their creation time, so payments made together share them.
+  - **A page's explanation sits apart from what it explains,** and a table's note sits just under the table.
+- **Reason:** the screenshots of every page, light and dark, desktop and phone, showed codes written as one word, a list whose first columns on a phone were a date and nothing else, and 36-character ids taking a third of the table.
+- **Rejected alternatives:**
+  - **Turning each table into cards on a phone:** a second layout to keep right for every table; the scrolling frame (D-047) keeps the table a table, and the column order puts what matters in view.
+  - **Mapping each code to a hand-written label:** one more list to keep in step with the domain; splitting the code's words gives the same text for every code, new ones included.
+
+## D-052 — The webhook page: the secret shown in the answer that creates it, deliveries sent again from the list
+
+- **Status:** Accepted · 2026-12-21
+- **Decision:**
+  - **A Webhooks page** in the panel, on the API's endpoints (`/api/v1/webhook-endpoint`, `/api/v1/webhook-events`), with the panel's token like every other page:
+    - setting, changing and removing the endpoint;
+    - the deliveries, newest first, filtered by status, with their attempts, last answer and when;
+    - sending again one that is done (succeeded, failed or skipped).
+  - **The secret is shown in the answer to the form that creates the endpoint, and nowhere else.**
+    - The panel's other forms redirect after they succeed, so a reload never sends them twice. This one cannot: after a redirect the secret would be gone, because the API gives it only once (D-029) and the panel never stores it.
+    - It is the same choice as the API key at sign-up (D-039): the page warns to copy it now.
+    - A reload sends the form again, which is harmless: the endpoint exists, so the API changes nothing and answers without the secret.
+    - Every panel page is already `no-store` (D-039), so the browser does not keep it.
+  - **Changing the URL keeps the secret** (the API's rule); the page says so.
+  - **Removing the endpoint asks for a ticked box.** It stops the deliveries, and a new endpoint gets a new secret that the merchant's systems must learn. There is no JavaScript for a confirmation dialog, and a second page would be more than this needs.
+  - **The panel checks only that the URL is whole, with http or https.** Which schemes and hosts are allowed is the API's rule (D-029). It allows http only in local work, which the store that will consume these webhooks needs.
+  - **One form around the deliveries table:** each "Send again" button sends its own event's id as the button's value. Blazor needs a unique name per form, and one form per row would need as many names.
+  - **A pending delivery has no button:** it goes out on its own, and the API refuses to send it twice at once (409).
+  - **Every form a request may post is rendered whatever the page shows.** Blazor handles a post only if its form is on the page. The list or the endpoint may change after the page was opened (another tab, the delivery job), so the redeliver form wraps the list even when it is empty, and the remove form is kept for its own post when the endpoint is already gone. A load error shows in its own section instead of hiding the page.
+- **Reason:** a merchant could set its endpoint and see its deliveries only through the API. The store that will consume these events needs a person to set the endpoint, keep its secret and send again what its server missed.
+- **Rejected alternatives:**
+  - **Keeping the secret in the session or a temporary cookie to show it after a redirect:** the secret would leave the server, and be stored where it was never meant to be.
+  - **Showing the secret on every visit:** the API does not return it after creation (D-029), on purpose.

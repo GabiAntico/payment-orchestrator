@@ -128,6 +128,37 @@ public sealed record PaymentQuery(string? Status, DateOnly? From, DateOnly? To, 
 /// The API's answer: the value, or why there is none, with the problem's <c>code</c> when the API sent one (for
 /// example <c>payment.refund_exceeds_captured_amount</c>).
 /// </summary>
+/// <summary>Where the merchant receives its payment events. <paramref name="Secret"/> comes only in the answer that creates it.</summary>
+public sealed record WebhookEndpoint(string Url, string? Secret, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+
+public sealed record SetWebhookEndpointRequest(string Url);
+
+/// <summary>How the delivery of one payment event is going: Pending, Succeeded, Failed or Skipped.</summary>
+public sealed record WebhookDelivery(
+    Guid EventId,
+    Guid PaymentId,
+    string Type,
+    string Status,
+    int Attempts,
+    DateTimeOffset? NextAttemptAt,
+    DateTimeOffset? LastAttemptAt,
+    int? LastResponseStatus,
+    string? LastError,
+    DateTimeOffset? DeliveredAt,
+    DateTimeOffset CreatedAt);
+
+public sealed record WebhookDeliveryPage(IReadOnlyList<WebhookDelivery> Items, Guid? NextAfter);
+
+/// <summary>An answer with nothing in it (204), such as a deletion's.</summary>
+public sealed record Done
+{
+    private Done()
+    {
+    }
+
+    public static Done Value { get; } = new();
+}
+
 public sealed record ApiResult<T>(T? Value, ApiError? Error, string? Code = null)
     where T : class
 {
@@ -162,3 +193,19 @@ public enum ApiError
     /// <summary>The API did not answer, a processor did not confirm (503), or the API failed on its own.</summary>
     Unavailable,
 }
+
+/// <summary>The merchant's activity over some UTC days, both included (D-048).</summary>
+/// <param name="ApprovalRate">Approved ÷ (approved + declined) payments, from 0 to 1; null with no issuer's answer.</param>
+public sealed record Overview(
+    DateOnly From,
+    DateOnly To,
+    long Payments,
+    IReadOnlyList<StatusCount> Statuses,
+    decimal? ApprovalRate,
+    IReadOnlyList<CurrencyVolume> Volumes,
+    long Discrepancies);
+
+public sealed record StatusCount(string Status, long Count);
+
+/// <summary>A currency's money, in minor units: held (authorized, not captured yet), captured and refunded.</summary>
+public sealed record CurrencyVolume(string Currency, long Held, long Captured, long Refunded);

@@ -1,0 +1,60 @@
+@* A horizontal bar chart, drawn with HTML and CSS on the server (D-050): one bar per row, in one color, its value
+   at the tip, on a zero baseline with hairline gridlines. Screen readers get the values from its name; the page's
+   table has them all too, so nothing depends on seeing the bars or hovering them. *@
+<figure class="bar-chart">
+    <figcaption>
+        <h3>@Title</h3>
+        <p class="hint">@Note</p>
+    </figcaption>
+    <div class="bar-plot" role="img" aria-label="@AccessibleName">
+        <div class="bar-grid" style="grid-row: 1 / span @(Rows.Count + 1)">
+            @foreach (var tick in Scale.Ticks)
+            {
+                <span class="grid-line@(tick == 0 ? " baseline" : null)" style="left: @Scale.Position(tick)"></span>
+            }
+        </div>
+        @for (var i = 0; i < Rows.Count; i++)
+        {
+            var row = Rows[i];
+            var line = $"grid-row: {i + 1}";
+            <span class="bar-label" style="@line">@row.Label</span>
+            <span class="bar-track" style="@line" title="@row.Detail">
+                @if (row.Value is { } value)
+                {
+                    <span class="bar" style="width: @Scale.Position(value)"></span>
+                    <span class="bar-value" style="left: @Scale.Position(value)">@row.Text</span>
+                }
+                else
+                {
+                    <span class="bar-value none">@row.Text</span>
+                }
+            </span>
+        }
+        <span class="bar-ticks" style="grid-row: @(Rows.Count + 1)">
+            @foreach (var tick in Scale.Ticks)
+            {
+                <span class="tick" style="left: @Scale.Position(tick)">@TickLabel(tick)</span>
+            }
+        </span>
+    </div>
+</figure>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>What the bars count, under the title.</summary>
+    [Parameter, EditorRequired]
+    public string Note { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<BarRow> Rows { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public ChartScale Scale { get; set; } = ChartScale.Rates;
+
+    [Parameter, EditorRequired]
+    public Func<double, string> TickLabel { get; set; } = tick => tick.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private string AccessibleName => $"{Title}: {string.Join(", ", Rows.Select(row => $"{row.Label} {row.Text}"))}.";
+}
