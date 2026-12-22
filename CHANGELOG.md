@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.2.0](https://github.com/GabiAntico/payment-orchestrator/compare/v1.1.0...v1.2.0) (2026-12-22)
+
+
+### Features
+
+* **api:** merchant overview with payments by status, approval rate and money by currency ([#55](https://github.com/GabiAntico/payment-orchestrator/issues/55)) ([4e5dd40](https://github.com/GabiAntico/payment-orchestrator/commit/4e5dd40194e8704a25681d70acb8f84d49a7d16c))
+* **panel:** bar charts for approval, failure and time to answer in the metrics page ([#57](https://github.com/GabiAntico/payment-orchestrator/issues/57)) ([8b71d44](https://github.com/GabiAntico/payment-orchestrator/commit/8b71d44a970ad045ce23126617717ff22d5410fc))
+* **panel:** codes in words, the payments list leads with amount and status ([#58](https://github.com/GabiAntico/payment-orchestrator/issues/58)) ([091eaa5](https://github.com/GabiAntico/payment-orchestrator/commit/091eaa5676cd8257c13cf248917555af853d8c80))
+* **panel:** overview home page with stat tiles and what needs attention ([#56](https://github.com/GabiAntico/payment-orchestrator/issues/56)) ([62ccfac](https://github.com/GabiAntico/payment-orchestrator/commit/62ccfacd100c111e8d6dd00a8941e3691894d38e))
+* **panel:** visual system with sidebar, light and dark themes and badges ([#54](https://github.com/GabiAntico/payment-orchestrator/issues/54)) ([40fc734](https://github.com/GabiAntico/payment-orchestrator/commit/40fc7345247e8b4b1f97e75b2cd1d727cbd46144))
+* **panel:** webhooks page to set the endpoint, see deliveries and send them again ([#59](https://github.com/GabiAntico/payment-orchestrator/issues/59)) ([3294a1b](https://github.com/GabiAntico/payment-orchestrator/commit/3294a1b25b7dbaeba86b6dd4496fb66674293da8))
+
+
+### Bug Fixes
+
+* **deploy:** count the client behind Render's three proxies ([#53](https://github.com/GabiAntico/payment-orchestrator/issues/53)) ([26cc766](https://github.com/GabiAntico/payment-orchestrator/commit/26cc766c9f9268e2da86e04989cc8206a190e6fe)), closes [#1](https://github.com/GabiAntico/payment-orchestrator/issues/1)
+
 ## [1.1.0](https://github.com/GabiAntico/payment-orchestrator/compare/v1.0.0...v1.1.0) (2026-12-20)
 
 
