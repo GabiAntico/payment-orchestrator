@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/GabiAntico/payment-orchestrator/compare/v1.2.0...v1.3.0) (2026-12-24)
+
+
+### Features
+
+* **payments:** add an optional merchant reference ([#64](https://github.com/GabiAntico/payment-orchestrator/issues/64)) ([d1715de](https://github.com/GabiAntico/payment-orchestrator/commit/d1715deea573963eb3fbe49ba13a86d960ab9a49))
+
 ## [1.2.0](https://github.com/GabiAntico/payment-orchestrator/compare/v1.1.0...v1.2.0) (2026-12-22)
 
 
