@@ -63,6 +63,12 @@ internal sealed class PaymentRepository(PaymentOrchestratorDbContext context) : 
             page = page.Where(payment => payment.Status == status);
         }
 
+        // Exact, served by the (MerchantId, Reference) index: the merchant looks up one order's payments.
+        if (filter.Reference is { } reference)
+        {
+            page = page.Where(payment => payment.Reference == reference);
+        }
+
         if (filter.Processor is { } processor)
         {
             page = page.Where(payment => payment.Processor == processor);
@@ -107,6 +113,7 @@ internal sealed class PaymentRepository(PaymentOrchestratorDbContext context) : 
             .Take(limit)
             .Select(payment => new PaymentSummary(
                 payment.Id,
+                payment.Reference,
                 new Money(payment.Amount.Amount, payment.Amount.Currency),
                 payment.Status,
                 payment.StatusReason,

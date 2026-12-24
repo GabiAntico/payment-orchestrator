@@ -53,7 +53,8 @@ public sealed class PaymentService(
             return await ReuseAsync(existing, requestHash, cancellationToken);
         }
 
-        var payment = Payment.Create(merchantId, command.Amount, command.PaymentMethodToken, timeProvider.GetUtcNow());
+        var payment = Payment.Create(
+            merchantId, command.Amount, command.PaymentMethodToken, timeProvider.GetUtcNow(), command.Reference);
 
         // The merchant's first matching rule chooses the route (D-024).
         var routing = await routings.FindAsync(merchantId, cancellationToken);

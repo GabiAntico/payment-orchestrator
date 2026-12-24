@@ -5,9 +5,10 @@ namespace PaymentOrchestrator.Application.Payments;
 
 /// <summary>
 /// Which of the merchant's payments to list. Null filters nothing; <see cref="From"/> and <see cref="To"/> are
-/// days of creation (UTC), both included.
+/// days of creation (UTC), both included. <see cref="Reference"/> matches exactly.
 /// </summary>
-public sealed record PaymentFilter(PaymentStatus? Status, string? Processor, DateOnly? From, DateOnly? To);
+public sealed record PaymentFilter(
+    PaymentStatus? Status, string? Processor, DateOnly? From, DateOnly? To, string? Reference = null);
 
 /// <summary>
 /// A payment as a list shows it: read from the payment's own row, without its attempts, refunds or events
@@ -15,6 +16,7 @@ public sealed record PaymentFilter(PaymentStatus? Status, string? Processor, Dat
 /// </summary>
 public sealed record PaymentSummary(
     Guid Id,
+    string? Reference,
     Money Amount,
     PaymentStatus Status,
     string? StatusReason,

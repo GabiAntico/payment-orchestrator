@@ -46,6 +46,12 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             .HasMaxLength(Payment.MaxProcessorLength)
             .IsUnicode(false);
 
+        // The merchant's own id, such as an order number (D-054): looked up exactly, within the merchant.
+        builder.Property(payment => payment.Reference)
+            .HasMaxLength(Payment.MaxReferenceLength)
+            .IsUnicode(false);
+        builder.HasIndex(payment => new { payment.MerchantId, payment.Reference });
+
         // The id the payment's processor knows the authorization by: its latest attempt's id (D-025).
         builder.HasIndex(payment => payment.ProcessorReference);
 

@@ -80,8 +80,9 @@ stateDiagram-v2
 - The state machine lives in the domain. An invalid transition fails with a clear error and changes nothing. Every broken rule has a stable error code (for example `payment.invalid_transition`, `payment.refund_exceeds_captured_amount`), so clients can react to it.
 - **Capture is total** (partial capture is out of scope). **Refunds can be partial**, and the sum of refunds can never exceed the captured amount.
 - An authorization that is not captured within **7 days** expires. A background job marks it `Expired` at startup and every 15 minutes (D-022); a capture after the 7 days fails even before the job runs.
+- **A payment can carry the merchant's own `reference`**, such as an order number. It is optional, 1 to 64 visible ASCII characters with no spaces, and it never changes. It is returned with the payment, sent in every one of its events, and matched exactly by `GET /api/v1/payments?reference=`. It is not unique: an order paid again after a decline has two payments with its reference (D-054).
 - Merchants capture (`POST /api/v1/payments/{id}/capture`) or void (`POST /api/v1/payments/{id}/void`) an Authorized payment. The change is saved only when the processor confirms it; otherwise nothing changes and the answer is `503` (`processor_unavailable`), safe to retry.
-- Merchants list their payments with `GET /api/v1/payments`, newest first: by status, processor and days of creation (UTC), a page at a time. Each item has the payment's amounts, status and processor; `GET /api/v1/payments/{id}` adds its attempts and its refunds, oldest first (D-038, D-040).
+- Merchants list their payments with `GET /api/v1/payments`, newest first: by status, processor, reference and days of creation (UTC), a page at a time. Each item has the payment's amounts, status and processor; `GET /api/v1/payments/{id}` adds its attempts and its refunds, oldest first (D-038, D-040).
 - Merchants refund a captured payment with `POST /api/v1/payments/{id}/refunds` (amount and currency, and an `Idempotency-Key`, which works as for payments). A refund is saved only when the processor confirms it (D-021).
 - A broken rule answers `409 Conflict` when it is about the payment's current state (for example, capturing a payment that is not Authorized) and `422 Unprocessable Entity` otherwise, with the rule's `code`. Two requests changing the same payment at once cannot both win: the second gets `409` (`concurrency_conflict`) (D-020).
 
@@ -152,7 +153,7 @@ A payment that stays `Unknown` is also resolved by reconciliation, with the proc
 Every status change writes an **event** to an outbox table in the same database transaction as the change (D-028). A saved change always has its event, and an event never describes a change that was not saved.
 
 - **Types:** `payment.` and the new status in snake_case: `payment.authorized`, `payment.declined`, `payment.failed`, `payment.unknown`, `payment.captured`, `payment.voided`, `payment.expired`, `payment.partially_refunded` and `payment.refunded`.
-- **Content:** each event has a unique `id`, a `number` (1, 2, 3… per payment, in the order the changes happened) and the payment right after the change (`data`).
+- **Content:** each event has a unique `id`, a `number` (1, 2, 3… per payment, in the order the changes happened) and the payment right after the change (`data`), with its `reference` when it has one.
 - **Not events:** failing over is not a status change, so a failed-over payment has a single `payment.authorized` event. A change the processor did not confirm is not saved, so it has no event.
 - **Where to see them:** `GET /api/v1/payments/{id}/events` lists a payment's events, oldest first.
 
