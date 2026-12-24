@@ -851,3 +851,26 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Rejected alternatives:**
   - **Keeping the secret in the session or a temporary cookie to show it after a redirect:** the secret would leave the server, and be stored where it was never meant to be.
   - **Showing the secret on every visit:** the API does not return it after creation (D-029), on purpose.
+
+## D-053 — No AI attribution in the history
+
+- **Status:** Accepted · 2026-12-24
+- **Decision:** commits, PRs, issues, comments and docs never carry a `Co-Authored-By` trailer for an AI tool, or a "Generated with" line naming one (golden rule 9). The owner is the only author of the repository. Lines that tools such as release-please or Spring Initializr write about their own output are not AI attribution, and may stay.
+- **Reason:** the owner answers for every change, and the history shows one author. This rule does not hide the AI review: the reviewer posts in the open, as the owner's own GitHub App, and its workflow is in the repository (D-007).
+
+## D-054 — A merchant reference on payments
+
+- **Status:** Accepted · 2026-12-24
+- **Context:** a store, such as the demo [pc-parts-store](https://github.com/GabiAntico/pc-parts-store), knows a payment by its own order. Without a field for it, the store keeps a map from payment ids to orders, and the payments list cannot answer "which payments has order 123?".
+- **Decision:**
+  - **`reference`** is optional on `POST /api/v1/payments`. It has 1 to 64 visible ASCII characters with no spaces, so it is safe in a URL, a log line and a CSV cell. It is set when the payment is created and never changes.
+  - **It is returned** in the payment and its list items, and **sent in every event** (`data.reference`). An event keeps its own copy, like the other fields it carries (D-028), so a webhook names the order without another call.
+  - **`GET /api/v1/payments?reference=`** matches it exactly, served by a `(MerchantId, Reference)` index. On SQL Server the column uses a binary collation, as idempotency keys do (D-019), so `ORDER-1` and `order-1` are different on both databases.
+  - **The panel** searches by it, shows it in the list, and links a payment to the others with its reference.
+  - **Not unique:** an order paid again after a decline has two payments with its reference. Idempotency stays with `Idempotency-Key`.
+  - **It is part of the request's fingerprint** (D-019): a key reused with another reference is `422 idempotency.key_reused`. Without a reference, the fingerprint is the one of 1.2.0 and earlier, so a key saved before the upgrade still matches its retries. With one, the canonical form starts with `v2` and length-prefixes its text fields, so no two requests share it.
+  - **Not the processor's reference:** `ProcessorReference` (D-025) and the settlement file's `reference` are the processor's ids. This one is the merchant's.
+- **Rejected alternatives:**
+  - **Free-form metadata (key and value pairs):** more to validate, store and search, for one need.
+  - **A unique reference per merchant:** it would refuse the second attempt to pay a declined order.
+  - **Matching by prefix or ignoring case:** an exact match is what an order number needs, and it is the same on both databases.

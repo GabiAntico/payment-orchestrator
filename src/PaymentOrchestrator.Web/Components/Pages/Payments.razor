@@ -12,6 +12,11 @@
 
 @* A GET form: the filters live in the URL, so a filtered list can be bookmarked and shared. *@
 <form method="get" class="filters">
+    @* Your own id, such as an order number: matched exactly. *@
+    <label>
+        Reference
+        <input type="search" name="reference" value="@query?.Reference" maxlength="64" spellcheck="false" autocomplete="off" />
+    </label>
     <label>
         Status
         <select name="status">
@@ -50,6 +55,7 @@ else if (page is not null)
                 @* What matters first: on a phone the table scrolls, and these columns are the ones in view. *@
                 <th scope="col">Amount</th>
                 <th scope="col">Status</th>
+                <th scope="col">Reference</th>
                 <th scope="col">Created (UTC)</th>
                 <th scope="col">Refunded</th>
                 <th scope="col">Processor</th>
@@ -67,6 +73,12 @@ else if (page is not null)
                         @if (payment.StatusReason is not null)
                         {
                             <small>@Display.Words(payment.StatusReason)</small>
+                        }
+                    </td>
+                    <td>
+                        @if (payment.Reference is not null)
+                        {
+                            <code>@payment.Reference</code>
                         }
                     </td>
                     <td>@Display.Time(payment.CreatedAt)</td>
@@ -111,14 +123,17 @@ else if (page is not null)
     [SupplyParameterFromQuery(Name = "after")]
     private string? AfterParameter { get; set; }
 
-    private bool IsFiltered => query is { Status: not null } or { From: not null } or { To: not null };
+    [SupplyParameterFromQuery(Name = "reference")]
+    private string? ReferenceParameter { get; set; }
+
+    private bool IsFiltered => query is { Status: not null } or { From: not null } or { To: not null } or { Reference: not null };
 
     protected override async Task OnInitializedAsync()
     {
         query = ParseQuery();
         if (query is null)
         {
-            error = "Check the filters: an unknown status, or a day that is not a date.";
+            error = "Check the filters: an unknown status, a day that is not a date, or a reference with spaces or over 64 characters.";
             return;
         }
 
@@ -167,7 +182,14 @@ else if (page is not null)
             after = cursor;
         }
 
-        return new PaymentQuery(status, from, to, after);
+        // A pasted reference may bring spaces around it; one inside is never in a reference.
+        var reference = string.IsNullOrWhiteSpace(ReferenceParameter) ? null : ReferenceParameter.Trim();
+        if (reference is not null && (reference.Length > 64 || reference.Any(character => character is <= ' ' or > '~')))
+        {
+            return null;
+        }
+
+        return new PaymentQuery(status, from, to, after, reference);
     }
 
     // This page with the same filters, from the given payment on.
@@ -179,6 +201,7 @@ else if (page is not null)
                 ["status"] = query?.Status,
                 ["from"] = query?.From is { } from ? Display.Day(from) : null,
                 ["to"] = query?.To is { } to ? Display.Day(to) : null,
+                ["reference"] = query?.Reference,
                 ["after"] = after?.ToString(),
             });
 }

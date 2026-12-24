@@ -43,7 +43,8 @@ public sealed class PaymentsController(PaymentService payments) : ControllerBase
             return InvalidIdempotencyKey();
         }
 
-        var command = new CreatePaymentCommand(new Money(request.Amount, request.Currency), request.PaymentMethodToken);
+        var command = new CreatePaymentCommand(
+            new Money(request.Amount, request.Currency), request.PaymentMethodToken, request.Reference);
         var result = await payments.CreateAsync(User.GetMerchantId(), idempotencyKey, command, cancellationToken);
 
         switch (result.Status)
@@ -72,7 +73,8 @@ public sealed class PaymentsController(PaymentService payments) : ControllerBase
     /// <summary>The merchant's payments, newest first.</summary>
     /// <remarks>
     /// Each item is the payment without its attempts; read one payment for those. Filter by <c>status</c>,
-    /// <c>processor</c>, and days of creation <c>from</c> and <c>to</c> (UTC, inclusive, <c>yyyy-MM-dd</c>). Page
+    /// <c>processor</c>, your <c>reference</c> (exact), and days of creation <c>from</c> and <c>to</c> (UTC,
+    /// inclusive, <c>yyyy-MM-dd</c>). Page
     /// with <c>after</c>: the <c>nextAfter</c> of the previous page.
     /// </remarks>
     [HttpGet]
@@ -82,6 +84,7 @@ public sealed class PaymentsController(PaymentService payments) : ControllerBase
     public async Task<ActionResult<PaymentPage>> List(
         [FromQuery] PaymentStatus? status,
         [FromQuery, StringLength(Payment.MaxProcessorLength)] string? processor,
+        [FromQuery, StringLength(Payment.MaxReferenceLength)] string? reference,
         [FromQuery] DateOnly? from,
         [FromQuery] DateOnly? to,
         [FromQuery] Guid? after,
@@ -96,7 +99,7 @@ public sealed class PaymentsController(PaymentService payments) : ControllerBase
 
         // One more than asked: if it comes, there is a next page.
         var found = await payments.ListAsync(
-            User.GetMerchantId(), new PaymentFilter(status, processor, from, to), after, limit + 1, cancellationToken);
+            User.GetMerchantId(), new PaymentFilter(status, processor, from, to, reference), after, limit + 1, cancellationToken);
         var items = found.Take(limit).Select(PaymentSummaryResponse.From).ToList();
 
         return new PaymentPage(items, found.Count > limit ? items[^1].Id : null);

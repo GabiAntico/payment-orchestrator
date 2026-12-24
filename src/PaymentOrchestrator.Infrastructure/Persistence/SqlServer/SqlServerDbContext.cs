@@ -12,13 +12,18 @@ public sealed class SqlServerDbContext(DbContextOptions<SqlServerDbContext> opti
     private const int UniqueConstraintError = 2627;
     private const int UniqueIndexError = 2601;
 
+    // Binary: text matches only character for character.
+    private const string ExactCollation = "Latin1_General_100_BIN2";
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
 
-        // SQL Server compares text ignoring case by default; PostgreSQL does not. Idempotency keys
-        // are compared exactly on both, so "abc" and "ABC" are different keys everywhere.
-        modelBuilder.Entity<IdempotencyRecord>().Property(record => record.Key).UseCollation("Latin1_General_100_BIN2");
+        // SQL Server compares text ignoring case by default; PostgreSQL does not. Idempotency keys and payment
+        // references are compared exactly on both, so "abc" and "ABC" are different everywhere.
+        modelBuilder.Entity<IdempotencyRecord>().Property(record => record.Key).UseCollation(ExactCollation);
+        modelBuilder.Entity<Payment>().Property(payment => payment.Reference).UseCollation(ExactCollation);
+        modelBuilder.Entity<PaymentEvent>().Property(paymentEvent => paymentEvent.Reference).UseCollation(ExactCollation);
     }
 
     protected override bool IsUniqueConstraintViolation(Exception? exception) =>

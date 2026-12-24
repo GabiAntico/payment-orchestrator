@@ -13,6 +13,7 @@ public sealed record PanelToken(string AccessToken, DateTimeOffset ExpiresAt, Gu
 
 public sealed record PaymentSummary(
     Guid Id,
+    string? Reference,
     long Amount,
     string Currency,
     string Status,
@@ -26,6 +27,7 @@ public sealed record PaymentPage(IReadOnlyList<PaymentSummary> Items, Guid? Next
 
 public sealed record PaymentDetail(
     Guid Id,
+    string? Reference,
     long Amount,
     string Currency,
     string Status,
@@ -121,8 +123,8 @@ public sealed record DiscrepancyPage(IReadOnlyList<Discrepancy> Items, Guid? Nex
 /// <summary>Which discrepancies to list; null filters nothing. Settlement days are UTC, both included.</summary>
 public sealed record DiscrepancyQuery(string? Kind, string? Processor, DateOnly? From, DateOnly? To, Guid? After);
 
-/// <summary>Which payments to list; null filters nothing. Days are UTC, both included.</summary>
-public sealed record PaymentQuery(string? Status, DateOnly? From, DateOnly? To, Guid? After);
+/// <summary>Which payments to list; null filters nothing. Days are UTC, both included; the reference matches exactly.</summary>
+public sealed record PaymentQuery(string? Status, DateOnly? From, DateOnly? To, Guid? After, string? Reference = null);
 
 /// <summary>
 /// The API's answer: the value, or why there is none, with the problem's <c>code</c> when the API sent one (for

@@ -45,6 +45,7 @@ public class PaymentListTests(ApiFactory factory)
             var detail = await merchant.GetPaymentAsync(item.Id);
             item.ShouldBe(new PaymentSummaryResponse(
                 detail.Id,
+                detail.Reference,
                 detail.Amount,
                 detail.Currency,
                 detail.Status,

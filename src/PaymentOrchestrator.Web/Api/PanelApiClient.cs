@@ -42,6 +42,11 @@ public sealed class PanelApiClient(HttpClient http, ILogger<PanelApiClient> logg
             uri.Append("&to=").Append(to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         }
 
+        if (query.Reference is { } reference)
+        {
+            uri.Append("&reference=").Append(Uri.EscapeDataString(reference));
+        }
+
         if (query.After is { } after)
         {
             uri.Append("&after=").Append(after.ToString());

@@ -46,5 +46,9 @@ internal sealed class PaymentEventConfiguration : IEntityTypeConfiguration<Payme
         builder.Property(paymentEvent => paymentEvent.Processor)
             .HasMaxLength(Payment.MaxProcessorLength)
             .IsUnicode(false);
+
+        builder.Property(paymentEvent => paymentEvent.Reference)
+            .HasMaxLength(Payment.MaxReferenceLength)
+            .IsUnicode(false);
     }
 }

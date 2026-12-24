@@ -7,7 +7,11 @@ namespace PaymentOrchestrator.Api.Payments;
 
 /// <param name="Amount">In minor units: 1050 is 10.50.</param>
 /// <param name="PaymentMethodToken">A test token (docs/PRODUCT.md). Never a card number.</param>
-public sealed record CreatePaymentRequest(long Amount, Currency Currency, string PaymentMethodToken);
+/// <param name="Reference">
+/// Optional: your own id for what is paid, such as an order number. 1 to 64 visible ASCII characters, with no spaces.
+/// Returned with the payment, sent in its webhooks, and searchable: <c>GET /api/v1/payments?reference=…</c>.
+/// </param>
+public sealed record CreatePaymentRequest(long Amount, Currency Currency, string PaymentMethodToken, string? Reference = null);
 
 public sealed class CreatePaymentRequestValidator : AbstractValidator<CreatePaymentRequest>
 {
@@ -16,6 +20,10 @@ public sealed class CreatePaymentRequestValidator : AbstractValidator<CreatePaym
         RuleFor(request => request.Amount).GreaterThan(0);
         RuleFor(request => request.Currency).IsInEnum();
         RuleFor(request => request.PaymentMethodToken).NotEmpty().MaximumLength(Payment.MaxPaymentMethodTokenLength);
+        RuleFor(request => request.Reference)
+            .Must(reference => Payment.IsValidReference(reference!))
+            .When(request => request.Reference is not null)
+            .WithMessage($"A reference has 1 to {Payment.MaxReferenceLength} visible ASCII characters, with no spaces.");
     }
 }
 
@@ -23,9 +31,11 @@ public sealed class CreatePaymentRequestValidator : AbstractValidator<CreatePaym
 /// <param name="StatusReason">Why the payment is Declined, Failed or Unknown.</param>
 /// <param name="Processor">The processor of the latest attempt, which authorized the payment; null when none accepted it.</param>
 /// <param name="Attempts">Every call to a processor to authorize the payment, in order (failover).</param>
+/// <param name="Reference">Your own id for what is paid, as you sent it; null when you sent none.</param>
 /// <param name="Refunds">Every refund of the payment, oldest first.</param>
 public sealed record PaymentResponse(
     Guid Id,
+    string? Reference,
     long Amount,
     Currency Currency,
     PaymentStatus Status,
@@ -44,6 +54,7 @@ public sealed record PaymentResponse(
     public static PaymentResponse From(Payment payment) =>
         new(
             payment.Id,
+            payment.Reference,
             payment.Amount.Amount,
             payment.Amount.Currency,
             payment.Status,
@@ -122,9 +133,11 @@ public sealed record PaymentAttemptResponse(
 
 /// <summary>A payment in a list: its own fields, without attempts. <c>GET /api/v1/payments/{id}</c> has them all.</summary>
 /// <param name="Amount">In minor units: 1050 is 10.50.</param>
+/// <param name="Reference">Your own id for what is paid; null when you sent none.</param>
 /// <param name="RefundedAmount">Everything refunded so far, in minor units.</param>
 public sealed record PaymentSummaryResponse(
     Guid Id,
+    string? Reference,
     long Amount,
     Currency Currency,
     PaymentStatus Status,
@@ -139,6 +152,7 @@ public sealed record PaymentSummaryResponse(
         ArgumentNullException.ThrowIfNull(payment);
         return new(
             payment.Id,
+            payment.Reference,
             payment.Amount.Amount,
             payment.Amount.Currency,
             payment.Status,

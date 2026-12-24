@@ -27,6 +27,7 @@ public sealed partial class PaymentEvent
         RefundedAmount = payment.RefundedAmount;
         StatusReason = payment.StatusReason;
         Processor = payment.Processor;
+        Reference = payment.Reference;
         OccurredAt = occurredAt;
     }
 
@@ -58,6 +59,9 @@ public sealed partial class PaymentEvent
     public string? StatusReason { get; private set; }
 
     public string? Processor { get; private set; }
+
+    /// <summary>The payment's <see cref="Payment.Reference"/>, so a webhook names the merchant's order.</summary>
+    public string? Reference { get; private set; }
 
     public DateTimeOffset OccurredAt { get; private set; }
 
