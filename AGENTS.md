@@ -17,8 +17,9 @@ A small **payment orchestrator** written in .NET: merchants integrate one API, a
 6. **Business rules live in `Domain`** and are covered by unit tests. Controllers stay thin.
 7. **Never bump versions, edit `CHANGELOG.md` or create tags by hand**: release-please owns them (D-006).
 8. **Use the owner's personal GitHub identity** (`GabiAntico`, noreply email). Check `git config user.email` and `gh auth status` before committing or using `gh`.
-9. **Record new architecture or technology decisions** in `docs/DECISIONS.md`, and product rule changes in `docs/PRODUCT.md`, in the same PR.
-10. **Every model change ships with a migration for every database provider**, created with `scripts/add-migration.sh` (D-014). Never edit an applied migration; add a new one.
+9. **No AI attribution**: commits, PRs, issues, comments and docs never carry a `Co-Authored-By` trailer for an AI tool or a line such as "Generated with" an AI tool. The owner is the only author. The AI review posts as the owner's own GitHub App, by design (D-007).
+10. **Record new architecture or technology decisions** in `docs/DECISIONS.md`, and product rule changes in `docs/PRODUCT.md`, in the same PR.
+11. **Every model change ships with a migration for every database provider**, created with `scripts/add-migration.sh` (D-014). Never edit an applied migration; add a new one.
 
 ## Repository layout
 
