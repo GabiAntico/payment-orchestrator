@@ -18,6 +18,8 @@ public sealed class Payment
 
     public const int MaxProcessorLength = 20;
 
+    public const int MaxReferenceLength = 64;
+
     // The whole state machine in one table: from each status, the statuses it can move to.
     // Statuses missing from the table are final.
     private static readonly FrozenDictionary<PaymentStatus, PaymentStatus[]> AllowedTransitions =
@@ -40,12 +42,13 @@ public sealed class Payment
     // For EF Core, which creates the object and then sets its properties.
     private Payment() => PaymentMethodToken = string.Empty;
 
-    private Payment(Guid id, Guid merchantId, Money amount, string paymentMethodToken, DateTimeOffset now)
+    private Payment(Guid id, Guid merchantId, Money amount, string paymentMethodToken, string? reference, DateTimeOffset now)
     {
         Id = id;
         MerchantId = merchantId;
         Amount = amount;
         PaymentMethodToken = paymentMethodToken;
+        Reference = reference;
         Status = PaymentStatus.Pending;
         RefundedAmount = Money.Zero(amount.Currency);
         CreatedAt = now;
@@ -61,6 +64,12 @@ public sealed class Payment
 
     /// <summary>A test token that stands for the customer's payment method. Never a card number.</summary>
     public string PaymentMethodToken { get; private set; }
+
+    /// <summary>
+    /// The merchant's own id for what is paid, such as an order number: optional, never changed, and searchable. Not
+    /// unique: an order paid again after a decline has two payments with its reference.
+    /// </summary>
+    public string? Reference { get; private set; }
 
     public PaymentStatus Status { get; private set; }
 
@@ -115,7 +124,8 @@ public sealed class Payment
     public static bool CanTransition(PaymentStatus from, PaymentStatus to) =>
         AllowedTransitions.TryGetValue(from, out var targets) && targets.Contains(to);
 
-    public static Payment Create(Guid merchantId, Money amount, string paymentMethodToken, DateTimeOffset now)
+    public static Payment Create(
+        Guid merchantId, Money amount, string paymentMethodToken, DateTimeOffset now, string? reference = null)
     {
         if (merchantId == Guid.Empty)
         {
@@ -134,8 +144,21 @@ public sealed class Payment
             throw new DomainException(DomainErrorCodes.InvalidPaymentAmount, "The amount must be greater than zero.");
         }
 
-        return new Payment(Guid.CreateVersion7(now), merchantId, amount, paymentMethodToken, now);
+        if (reference is not null && !IsValidReference(reference))
+        {
+            throw new ArgumentException(
+                $"A reference has 1 to {MaxReferenceLength} visible ASCII characters, with no spaces.", nameof(reference));
+        }
+
+        return new Payment(Guid.CreateVersion7(now), merchantId, amount, paymentMethodToken, reference, now);
     }
+
+    /// <summary>
+    /// 1 to <see cref="MaxReferenceLength"/> visible ASCII characters, with no spaces: safe in a URL, a log line and a
+    /// CSV cell, and matched exactly by the payments list.
+    /// </summary>
+    public static bool IsValidReference(string reference) =>
+        reference is { Length: > 0 and <= MaxReferenceLength } && reference.All(character => character is > ' ' and <= '~');
 
     /// <summary>
     /// Starts an attempt to authorize the payment with a processor, before calling it. A new attempt

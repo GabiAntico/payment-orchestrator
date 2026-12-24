@@ -5,6 +5,7 @@ using PaymentOrchestrator.Api.Payments;
 using PaymentOrchestrator.Application.Payments;
 using PaymentOrchestrator.Domain.Common;
 using PaymentOrchestrator.Domain.Payments;
+using PaymentOrchestrator.Infrastructure.Processors;
 using Shouldly;
 
 namespace PaymentOrchestrator.IntegrationTests;
@@ -48,6 +49,33 @@ public sealed class PanelPaymentTests : IAsyncDisposable
         html.ShouldContain("payment.captured");
         html.ShouldContain("payment.partially_refunded");
         html.ShouldContain("name=\"Input.Amount\"");
+    }
+
+    [Fact]
+    public async Task The_list_shows_and_finds_a_reference_and_the_detail_links_to_its_payments()
+    {
+        var (browser, merchant) = await panel.SignedUpAsync(api);
+        var first = await merchant.CreatePaymentAsync(SimulatedProcessor.DeclinedInsufficientFunds, reference: "order-77");
+        var second = await merchant.CreatePaymentAsync(reference: "order-77");
+        var unrelated = await merchant.CreatePaymentAsync(reference: "order-78");
+
+        var all = WebUtility.HtmlDecode(await browser.ReadPageAsync("/payments"));
+        all.ShouldContain("<code>order-77</code>");
+        all.ShouldContain("<code>order-78</code>");
+
+        // Spaces around a pasted reference are dropped; the search box keeps what was searched.
+        var found = WebUtility.HtmlDecode(await browser.ReadPageAsync("/payments?reference=%20order-77%20"));
+        found.ShouldContain($"data-payment-id=\"{first.Id}\"");
+        found.ShouldContain($"data-payment-id=\"{second.Id}\"");
+        found.ShouldNotContain($"data-payment-id=\"{unrelated.Id}\"");
+        found.ShouldContain("name=\"reference\" value=\"order-77\"");
+
+        (await browser.ReadPageAsync("/payments?reference=order%2077")).ShouldContain("Check the filters");
+        (await browser.ReadPageAsync("/payments?reference=order-79")).ShouldContain("No payments match these filters.");
+
+        var detail = WebUtility.HtmlDecode(await browser.ReadPageAsync($"/payments/{second.Id}"));
+        detail.ShouldContain("<code>order-77</code>");
+        detail.ShouldContain("<a href=\"payments?reference=order-77\">Every payment with it</a>");
     }
 
     [Fact]

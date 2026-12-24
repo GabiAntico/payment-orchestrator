@@ -21,6 +21,7 @@ public sealed record PaymentEventPayload(Guid Id, string Type, int Number, DateT
             paymentEvent.OccurredAt,
             new PaymentEventData(
                 paymentEvent.PaymentId,
+                paymentEvent.Reference,
                 paymentEvent.Status,
                 paymentEvent.Amount.Amount,
                 paymentEvent.Amount.Currency,
@@ -29,11 +30,13 @@ public sealed record PaymentEventPayload(Guid Id, string Type, int Number, DateT
                 paymentEvent.Processor));
 }
 
+/// <param name="Reference">The merchant's own id for what is paid, as it created the payment; null when it sent none.</param>
 /// <param name="Amount">In minor units: 1050 is 10.50.</param>
 /// <param name="RefundedAmount">In minor units, in the payment's currency.</param>
 /// <param name="StatusReason">Why the payment is Declined, Failed or Unknown.</param>
 public sealed record PaymentEventData(
     Guid PaymentId,
+    string? Reference,
     PaymentStatus Status,
     long Amount,
     Currency Currency,

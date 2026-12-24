@@ -28,6 +28,11 @@ else
     <dl class="facts">
         <dt>Id</dt>
         <dd><code>@payment.Id</code></dd>
+        @if (payment.Reference is not null)
+        {
+            <dt>Reference</dt>
+            <dd><code>@payment.Reference</code> · <a href="payments?reference=@(Uri.EscapeDataString(payment.Reference))">Every payment with it</a></dd>
+        }
         @if (payment.StatusReason is not null)
         {
             <dt>Reason</dt>

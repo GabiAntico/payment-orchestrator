@@ -17,7 +17,7 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220002448_AddAttemptDurations";
+    public override string LastMigrationId => "20261224175913_AddPaymentReference";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -167,6 +167,11 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("ProcessorReference")
                     .HasColumnType("uuid");
 
+                b.Property<string>("Reference")
+                    .HasMaxLength(64)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(64)");
+
                 b.Property<string>("Status")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -214,6 +219,8 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("ProcessorReference");
+
+                b.HasIndex("MerchantId", "Reference");
 
                 b.HasIndex("Status", "AuthorizedAt");
 
@@ -287,6 +294,11 @@ partial class PostgresDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(20)
                     .IsUnicode(false)
                     .HasColumnType("character varying(20)");
+
+                b.Property<string>("Reference")
+                    .HasMaxLength(64)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(64)");
 
                 b.Property<string>("Status")
                     .IsRequired()

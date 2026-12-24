@@ -17,7 +17,7 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220002445_AddAttemptDurations";
+    public override string LastMigrationId => "20261224175910_AddPaymentReference";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -168,6 +168,12 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("ProcessorReference")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<string>("Reference")
+                    .HasMaxLength(64)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(64)")
+                    .UseCollation("Latin1_General_100_BIN2");
+
                 b.Property<string>("Status")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -215,6 +221,8 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("ProcessorReference");
+
+                b.HasIndex("MerchantId", "Reference");
 
                 b.HasIndex("Status", "AuthorizedAt");
 
@@ -288,6 +296,12 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(20)
                     .IsUnicode(false)
                     .HasColumnType("varchar(20)");
+
+                b.Property<string>("Reference")
+                    .HasMaxLength(64)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(64)")
+                    .UseCollation("Latin1_General_100_BIN2");
 
                 b.Property<string>("Status")
                     .IsRequired()
