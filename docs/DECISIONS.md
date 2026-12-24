@@ -851,3 +851,9 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Rejected alternatives:**
   - **Keeping the secret in the session or a temporary cookie to show it after a redirect:** the secret would leave the server, and be stored where it was never meant to be.
   - **Showing the secret on every visit:** the API does not return it after creation (D-029), on purpose.
+
+## D-053 — No AI attribution in the history
+
+- **Status:** Accepted · 2026-12-24
+- **Decision:** commits, PRs, issues, comments and docs never carry a `Co-Authored-By` trailer for an AI tool, or a "Generated with" line naming one (golden rule 9). The owner is the only author of the repository. Lines that tools such as release-please or Spring Initializr write about their own output are not AI attribution, and may stay.
+- **Reason:** the owner answers for every change, and the history shows one author. This rule does not hide the AI review: the reviewer posts in the open, as the owner's own GitHub App, and its workflow is in the repository (D-007).
