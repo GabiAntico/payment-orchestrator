@@ -57,14 +57,18 @@ public sealed class ProcessorsController(
 }
 
 /// <param name="Name">The id used in payments and routing rules, such as <c>alpha</c>.</param>
-/// <param name="FeeBasisPoints">The percentage fee in hundredths of a percent: 190 is 1.9 %.</param>
+/// <param name="FeeBasisPoints">The percentage fee in hundredths of a percent: 190 is 1.9 %. Null when it is not known here.</param>
 /// <param name="FixedFees">A fee per payment on top of the percentage, by currency, in minor units.</param>
+/// <param name="TakesOnlyOwnTokens">
+/// True when it takes the payments made with its own card form, and only those: routing rules cannot name it.
+/// </param>
 /// <param name="Circuit">Open: skipped for now because it kept failing. HalfOpen: the next payment tries it again.</param>
 public sealed record ProcessorResponse(
     string Name,
     IReadOnlyList<Currency> Currencies,
-    int FeeBasisPoints,
+    int? FeeBasisPoints,
     IReadOnlyList<FixedFeeResponse> FixedFees,
+    bool TakesOnlyOwnTokens,
     CircuitState Circuit)
 {
     public static ProcessorResponse From(ProcessorProfile profile, CircuitState circuit) =>
@@ -73,6 +77,7 @@ public sealed record ProcessorResponse(
             [.. profile.Currencies.Order()],
             profile.FeeBasisPoints,
             [.. profile.FixedFees.OrderBy(fee => fee.Key).Select(fee => new FixedFeeResponse(fee.Value, fee.Key))],
+            profile.TakesOnlyOwnTokens,
             circuit);
 }
 

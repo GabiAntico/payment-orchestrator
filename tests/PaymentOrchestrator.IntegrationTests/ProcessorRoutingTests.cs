@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using PaymentOrchestrator.Api.Payments;
 using PaymentOrchestrator.Api.Processors;
+using PaymentOrchestrator.Api.Routing;
 using PaymentOrchestrator.Application.Payments;
 using PaymentOrchestrator.Domain.Common;
 using PaymentOrchestrator.Domain.Payments;
@@ -123,6 +124,73 @@ public class ProcessorRoutingTests(ApiFactory factory)
 
         await capture.ShouldBeProblemAsync(HttpStatusCode.ServiceUnavailable, PaymentsController.ProcessorUnavailableCode);
         (await sameMerchant.GetPaymentAsync(payment.Id)).Status.ShouldBe(PaymentStatus.Authorized);
+    }
+
+    [Fact]
+    public async Task A_token_of_one_processor_is_only_sent_to_it()
+    {
+        var own = new RecordingProcessor(TestProcessors.OwnTokensProfile());
+        var cheap = new RecordingProcessor(TestProcessors.Profile("cheap"));
+        await using var api = WithProcessors(cheap, own);
+        var client = await api.MerchantClientAsync();
+
+        var ownPayment = await client.CreatePaymentAsync("own:visa:abc123", Currency.ARS);
+        var otherPayment = await client.CreatePaymentAsync("tok_approved", Currency.ARS);
+
+        ownPayment.Processor.ShouldBe("own-form");
+        ownPayment.Status.ShouldBe(PaymentStatus.Authorized);
+        otherPayment.Processor.ShouldBe("cheap");
+        own.Calls.Count.ShouldBe(1);
+        cheap.Calls.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_token_whose_processor_is_not_configured_is_never_approved_by_a_simulated_one()
+    {
+        var client = await factory.MerchantClientAsync();
+
+        var payment = await client.CreatePaymentAsync("own:visa:abc123", Currency.ARS);
+
+        payment.Status.ShouldBe(PaymentStatus.Failed);
+        payment.StatusReason.ShouldBe(PaymentService.NoProcessorAvailable);
+        payment.Attempts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_processor_that_takes_only_its_own_tokens_is_listed_but_no_rule_can_name_it()
+    {
+        await using var api = WithProcessors(
+            new RecordingProcessor(TestProcessors.Profile("cheap")), new RecordingProcessor(TestProcessors.OwnTokensProfile()));
+        var client = await api.MerchantClientAsync();
+
+        var processors = await (await client.GetAsync("/api/v1/processors", CancellationToken)).ReadAsync<List<ProcessorResponse>>();
+        var rule = await client.PutAsJsonAsync(
+            "/api/v1/routing-rules",
+            new ReplaceRoutingRulesRequest([new(Currency.ARS, null, null, ["cheap", "own-form"])]),
+            PaymentApi.Json,
+            CancellationToken);
+
+        processors.Select(processor => (processor.Name, processor.TakesOnlyOwnTokens, processor.FeeBasisPoints))
+            .ShouldBe([("cheap", false, 100), ("own-form", true, null)]);
+        await rule.ShouldBeProblemAsync(HttpStatusCode.UnprocessableEntity, DomainErrorCodes.ProcessorTakesOnlyItsOwnTokens);
+    }
+
+    [Fact]
+    public async Task The_panel_shows_it_without_offering_it_for_a_rule()
+    {
+        await using var api = WithProcessors(
+            new RecordingProcessor(TestProcessors.Profile("cheap")), new RecordingProcessor(TestProcessors.OwnTokensProfile()));
+        await using var panel = new PanelFactory(api);
+        var (browser, _) = await panel.SignedUpAsync(api);
+
+        var opened = await browser.ReadPageAsync("/routing");
+        var editing = await (await browser.SubmitAsync(
+            "/routing", new Dictionary<string, string> { ["Input.Action"] = "add" })).Content.ReadAsStringAsync(CancellationToken);
+
+        opened.ShouldContain("<tr data-processor=\"own-form\">");
+        opened.ShouldContain("own card form only");
+        editing.ShouldContain("<option value=\"cheap\"");
+        editing.ShouldNotContain("<option value=\"own-form\"");
     }
 
     private WebApplicationFactory<Program> WithProcessors(params IPaymentProcessor[] processors) =>

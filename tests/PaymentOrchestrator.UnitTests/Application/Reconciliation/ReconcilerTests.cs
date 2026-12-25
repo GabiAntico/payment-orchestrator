@@ -105,6 +105,23 @@ public class ReconcilerTests
     }
 
     [Fact]
+    public void A_capture_of_a_processor_whose_fee_is_not_known_is_compared_by_amount_only()
+    {
+        var unknownFee = Alpha with { FeeBasisPoints = null, TokenPrefix = "own" };
+        var (right, wrong) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+
+        var result = Compare(
+            [Capture(right) with { Fee = 87 }, Capture(wrong) with { Amount = 1150, Fee = 87 }],
+            captures: [Ours(right), Ours(wrong)],
+            profile: unknownFee);
+
+        result.Matched.ShouldBe(1);
+        var found = result.Discrepancies.ShouldHaveSingleItem();
+        found.Kind.ShouldBe(DiscrepancyKind.AmountMismatch);
+        found.AuthorizationId.ShouldBe(wrong);
+    }
+
+    [Fact]
     public void A_refund_left_on_each_side_of_one_authorization_is_an_amount_mismatch()
     {
         var authorization = Guid.CreateVersion7();
@@ -196,8 +213,9 @@ public class ReconcilerTests
         IReadOnlyList<SettlementLine> day,
         IReadOnlyList<SettlementLine>? previous = null,
         IReadOnlyList<RecordedOperation>? captures = null,
-        IReadOnlyList<RecordedOperation>? refunds = null) =>
-        Reconciler.Compare(Alpha, Window, day, previous ?? [], captures ?? [], refunds ?? []);
+        IReadOnlyList<RecordedOperation>? refunds = null,
+        ProcessorProfile? profile = null) =>
+        Reconciler.Compare(profile ?? Alpha, Window, day, previous ?? [], captures ?? [], refunds ?? []);
 
     private static SettlementLine Capture(Guid authorization) =>
         new(Guid.CreateVersion7(), authorization, SettlementLineType.Capture, 1050, Currency.USD, 20, Noon);

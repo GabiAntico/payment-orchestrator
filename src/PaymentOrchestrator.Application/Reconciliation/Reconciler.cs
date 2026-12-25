@@ -48,12 +48,13 @@ public static class Reconciler
                 continue;
             }
 
-            var expectedFee = profile.Supports(line.Currency) ? profile.Fee(Amount(line)).Amount : (long?)null;
+            // Without the processor's rate there is nothing to compare its fee with (D-055): only the amount counts.
+            var expectedFee = profile.IsFeeKnown && profile.Supports(line.Currency) ? profile.Fee(Amount(line)).Amount : (long?)null;
             if (Amount(line) != ours.Amount)
             {
                 found.Add(new(DiscrepancyKind.AmountMismatch, ReconciledOperation.Capture, line, ours));
             }
-            else if (line.Fee != expectedFee)
+            else if (profile.IsFeeKnown && line.Fee != expectedFee)
             {
                 found.Add(new(DiscrepancyKind.FeeMismatch, ReconciledOperation.Capture, line, ours, expectedFee));
             }

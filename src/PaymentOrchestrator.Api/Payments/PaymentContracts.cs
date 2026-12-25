@@ -6,7 +6,10 @@ using PaymentOrchestrator.Domain.Payments;
 namespace PaymentOrchestrator.Api.Payments;
 
 /// <param name="Amount">In minor units: 1050 is 10.50.</param>
-/// <param name="PaymentMethodToken">A test token (docs/PRODUCT.md). Never a card number.</param>
+/// <param name="PaymentMethodToken">
+/// A test token (docs/PRODUCT.md), or one made by a processor's own card form, which only that processor takes. Never
+/// a card number.
+/// </param>
 /// <param name="Reference">
 /// Optional: your own id for what is paid, such as an order number. 1 to 64 visible ASCII characters, with no spaces.
 /// Returned with the payment, sent in its webhooks, and searchable: <c>GET /api/v1/payments?reference=…</c>.

@@ -48,7 +48,7 @@ Each simulated processor keeps **its own records** of what it did: authorization
 | `tok_settlement_missing`          | Approved; once captured, the processor leaves the capture out of its settlement file (see "Reconciliation") |
 | `tok_settlement_amount_mismatch`  | Approved; the processor settles the capture for 1.00 more                |
 | `tok_settlement_fee_mismatch`     | Approved; the processor keeps a fee 1.00 higher than its rate on the capture |
-| Any other token (`tok_approved`)  | Approved                                             |
+| Any other token (`tok_approved`)  | Approved, unless it belongs to one processor (`prefix:…`, see "Routing") |
 
 ## Money
 
@@ -120,6 +120,8 @@ A **circuit breaker** per processor skips a processor that keeps failing, for a 
 - When every processor of a route is skipped, the payment is `Failed` (`no_processor_available`) without calling any. Nothing was charged.
 - Only new payments are affected: capture, void and refund always go to the payment's processor.
 - `GET /api/v1/processors` shows each circuit (`Closed`, `Open`, `HalfOpen`). Circuits live in memory, one set per API instance.
+
+**A token can belong to one processor** (D-055). A processor whose card form runs in the customer's browser makes its own tokens, and only it can charge them. They are written `prefix:…`, with the processor's prefix. A payment with one goes to that processor alone: rules do not apply to it, there is no failover, and when the processor is not configured or does not accept the currency the payment is `Failed` (`no_processor_available`). Any other token never reaches such a processor, and a rule that names it is a `422` (`routing.processor_takes_only_its_own_tokens`).
 
 ## Failover: never charge twice
 
@@ -196,7 +198,7 @@ A reconciliation job (every hour) compares each processor's file of every past d
 | Missing in our records       | The processor settled something the orchestrator does not know about. |
 | Missing in settlement        | The orchestrator captured a payment the processor did not settle.     |
 | Amount or currency mismatch  | Both sides know the payment, with different amounts.                 |
-| Fee mismatch                 | The processor charged a different fee than its agreed rate.          |
+| Fee mismatch                 | The processor charged a different fee than its agreed rate. Not checked when the rate is not known here (`feeBasisPoints: null`). |
 | Status mismatch              | The processor settled a capture of a payment the orchestrator has as voided, expired, authorized or unknown (D-035). |
 
 The two sides record an operation a moment apart, so midnight can fall in between: a capture the processor settled at 23:59:59 and the orchestrator saved at 00:00:01 is no discrepancy. Captures match by authorization; refunds, which share no id, by authorization and amount.

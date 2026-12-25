@@ -22,6 +22,10 @@ internal static class TestProcessors
             feeBasisPoints,
             new Dictionary<Currency, long>());
 
+    /// <summary>A processor that takes only the tokens of its own card form, <c>own:…</c>, in ARS (D-055).</summary>
+    public static ProcessorProfile OwnTokensProfile(string name = "own-form") =>
+        new(name, new HashSet<Currency> { Currency.ARS }, FeeBasisPoints: null, new Dictionary<Currency, long>(), TokenPrefix: "own");
+
     /// <summary>Removes every configured processor and adds these.</summary>
     public static IServiceCollection UseOnlyProcessors(this IServiceCollection services, params IPaymentProcessor[] processors)
     {
