@@ -3,8 +3,8 @@ using PaymentOrchestrator.Domain.Common;
 namespace PaymentOrchestrator.Application.Payments;
 
 /// <summary>
-/// A payment processor. The ones in this project are simulated (docs/PRODUCT.md); there are several,
-/// and <see cref="ProcessorRouter"/> chooses among them.
+/// A payment processor: the simulated ones (docs/PRODUCT.md) and, with its credentials, Mercado Pago (D-058).
+/// <see cref="ProcessorRouter"/> chooses among them.
 /// </summary>
 public interface IPaymentProcessor
 {
@@ -46,8 +46,13 @@ public sealed record PaymentOperationRequest(Guid AuthorizationId, Money Amount,
 /// The merchant's key for this refund. The processor does each refund of a payment once per key, so a
 /// retry with the same key never refunds twice.
 /// </param>
+/// <param name="RefundedInTotal">
+/// Everything refunded from the payment once this refund is done, this one included: a processor that cannot repeat its
+/// answer to a key can still tell whether the refund was done.
+/// </param>
 /// <param name="ProcessorPaymentId">The processor's own id for the payment, if it gave one (D-057).</param>
-public sealed record RefundRequest(Guid AuthorizationId, string IdempotencyKey, Money Amount, string? ProcessorPaymentId = null);
+public sealed record RefundRequest(
+    Guid AuthorizationId, string IdempotencyKey, Money Amount, Money RefundedInTotal, string? ProcessorPaymentId = null);
 
 /// <param name="AuthorizationId">The id the authorization was requested with: <see cref="AuthorizationRequest.AttemptId"/>.</param>
 /// <param name="ProcessorPaymentId">The processor's own id for the payment; null when its answer was lost.</param>

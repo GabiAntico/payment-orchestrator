@@ -916,3 +916,25 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 - **Rejected alternatives:**
   - **Looking the payment up at the processor before each operation,** by the attempt's id: one more call each time, on a search that may lag behind a payment made a second ago.
   - **Replacing `ProcessorReference` with it:** it is not known until the processor answers, and reconciliation and the simulators match by the attempt's id.
+
+## D-058 — Mercado Pago as a processor, in test mode
+
+- **Status:** Accepted · 2026-12-25
+- **Context:** the simulated processors show routing and failover, but nothing here had talked to a real one. The owner chose Mercado Pago in its test mode: a real API, real card forms and test cards, and no money.
+- **Decision:**
+  - **The Orders API** (`/v1/orders`), not `/v1/payments`: Mercado Pago calls the second one legacy and recommends the first for new integrations.
+  - **Only with its access token** (`MercadoPago:AccessToken`). Without it the processor is not registered, so the demo, the tests and a clone of the repository work as before. The address is a constant: a setting could send the token somewhere else.
+  - **A payment is one order.** The attempt's id is its external reference and its idempotency key. It is made with `capture_mode: manual`, so it only reserves the amount, and the capture is another call, as in every other payment here.
+  - **The state of the order decides, not the HTTP status.** Reserved or collected is an approval; `failed` is a decline, whatever the status of the answer. Any state that is not final, or not known here, is a payment without a known outcome (`Unknown`), never a second try.
+  - **Unavailable only when nothing can have been reserved:** the connection was never made, or the request was refused before an order existed (400, 401, 403, 404, 422, 429). A 409, a 423, a 5xx or an answer that cannot be read may hide an order.
+  - **A lost answer is found by searching** the orders with the attempt's id, around the time of the attempt (D-057). An empty search counts as "not processed" only 10 minutes later, as with any processor (D-027).
+  - **Mercado Pago refuses a repeated key (409) instead of repeating its answer,** so "is it done?" is always asked to the order:
+    - A capture or a void has a new key each time, because an order can only be captured or cancelled once. When it is refused, the order is read, and it is confirmed only if it is already in that state.
+    - A refund compares what the order has refunded with what it should have after this one (`RefundedInTotal`). A refund whose answer was lost is seen as done. Its key is a hash of the attempt and the merchant's key: two merchants may use the same key, and it can be longer than Mercado Pago's 128 characters.
+  - **Nothing of an answer is logged but its status, its error codes and its request id.** The rest has data of the payer and the card.
+  - **Reconciliation leaves it out** (`PublishesSettlementFiles` in the profile).
+- **Rejected alternatives:**
+  - **Mercado Pago's .NET SDK:** one more dependency, with its own retries and global configuration, for six calls. What matters here is telling "not charged" from "not known", and that needs the raw answers.
+  - **Capturing at once** (`capture_mode: automatic`): merchants here authorize first and capture when they accept the order.
+  - **Its webhooks:** the orchestrator starts every change, and the status query covers a lost answer. A change made by hand in Mercado Pago's panel is not seen.
+- **Not confirmed yet:** the documentation does not show the body of a rejected card's answer, nor the refunds inside an order. The adapter treats what it does not understand as not known. It will be checked against the sandbox with the owner's test credentials, before a release (plan #68).

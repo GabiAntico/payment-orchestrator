@@ -17,6 +17,7 @@ using PaymentOrchestrator.Infrastructure.Persistence;
 using PaymentOrchestrator.Infrastructure.Persistence.Postgres;
 using PaymentOrchestrator.Infrastructure.Persistence.SqlServer;
 using PaymentOrchestrator.Infrastructure.Processors;
+using PaymentOrchestrator.Infrastructure.Processors.MercadoPago;
 using PaymentOrchestrator.Infrastructure.Reconciliation;
 using PaymentOrchestrator.Infrastructure.Routing;
 using PaymentOrchestrator.Infrastructure.Webhooks;
@@ -28,6 +29,7 @@ public static class DependencyInjection
     public const string ConnectionStringName = "PaymentOrchestrator";
     public const string ProviderKey = "Database:Provider";
     public const string MigrateOnStartupKey = "Database:MigrateOnStartup";
+    public const string MercadoPagoAccessTokenKey = "MercadoPago:AccessToken";
 
     /// <summary>
     /// Applies the pending migrations. EF Core locks the database first, so several instances
@@ -86,6 +88,14 @@ public static class DependencyInjection
         {
             services.AddSingleton<IPaymentProcessor>(provider => new SimulatedProcessor(
                 profile, provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<TimeProvider>()));
+        }
+
+        // A real processor, only when it has its credentials: without them nothing here changes (D-058). An empty value is
+        // no value, so an optional environment variable can always be passed on.
+        if (configuration[MercadoPagoAccessTokenKey]?.Trim() is { Length: > 0 } accessToken)
+        {
+            services.AddSingleton(_ => new MercadoPagoOrders(accessToken));
+            services.AddSingleton<IPaymentProcessor, MercadoPagoProcessor>();
         }
 
         return services;
