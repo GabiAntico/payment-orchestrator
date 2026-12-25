@@ -33,7 +33,7 @@ public class AuthorizationExpiryTests(ApiFactory factory)
         time.Advance(TimeSpan.FromDays(1));
         var recent = await client.CreatePaymentAsync();
 
-        time.Advance(Payment.AuthorizationLifetime - TimeSpan.FromDays(1));
+        time.Advance(Payment.DefaultAuthorizationLifetime - TimeSpan.FromDays(1));
         var expired = await RunJobAsync(api);
 
         expired.ShouldBeGreaterThanOrEqualTo(1);
@@ -58,7 +58,7 @@ public class AuthorizationExpiryTests(ApiFactory factory)
         await using var api = WithClock(time);
         var client = await api.MerchantClientAsync();
         var payment = await client.CreatePaymentAsync();
-        time.Advance(Payment.AuthorizationLifetime);
+        time.Advance(Payment.DefaultAuthorizationLifetime);
         await RunJobAsync(api);
         var expiredAt = (await client.GetPaymentAsync(payment.Id)).UpdatedAt;
 
@@ -82,7 +82,7 @@ public class AuthorizationExpiryTests(ApiFactory factory)
             payments.Add((await client.CreatePaymentAsync()).Id);
         }
 
-        time.Advance(Payment.AuthorizationLifetime);
+        time.Advance(Payment.DefaultAuthorizationLifetime);
         var expired = await RunJobAsync(api);
 
         expired.ShouldBeGreaterThanOrEqualTo(5);
@@ -109,7 +109,7 @@ public class AuthorizationExpiryTests(ApiFactory factory)
 
         // The two oldest fill the whole first page, and both fail.
         failing.Ids.UnionWith(payments.Take(2));
-        time.Advance(Payment.AuthorizationLifetime);
+        time.Advance(Payment.DefaultAuthorizationLifetime);
         var expired = await RunJobAsync(api);
 
         expired.ShouldBeGreaterThanOrEqualTo(3);
@@ -122,6 +122,34 @@ public class AuthorizationExpiryTests(ApiFactory factory)
         {
             (await client.GetPaymentAsync(id)).Status.ShouldBe(PaymentStatus.Expired);
         }
+    }
+
+    [Fact]
+    public async Task An_authorization_lasts_as_long_as_its_processor_holds_the_funds()
+    {
+        var time = new FakeTimeProvider(Start.AddYears(4));
+        await using var api = WithClock(time).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.UseOnlyProcessors(
+                new ApprovingProcessor(TestProcessors.Profile("short", Currency.ARS) with { AuthorizationLifetime = TimeSpan.FromDays(5) }),
+                new ApprovingProcessor(TestProcessors.Profile("usual", Currency.USD)))));
+        var client = await api.MerchantClientAsync();
+        var shorter = await client.CreatePaymentAsync(currency: Currency.ARS);
+        var usual = await client.CreatePaymentAsync(currency: Currency.USD);
+        shorter.AuthorizationExpiresAt.ShouldBe(time.GetUtcNow().AddDays(5));
+        usual.AuthorizationExpiresAt.ShouldBe(time.GetUtcNow().AddDays(7));
+
+        time.Advance(TimeSpan.FromDays(5));
+        var late = await client.PostAsync($"/api/v1/payments/{shorter.Id}/capture", null, CancellationToken);
+        await RunJobAsync(api);
+
+        await late.ShouldBeProblemAsync(HttpStatusCode.Conflict, DomainErrorCodes.AuthorizationExpired);
+        (await client.GetPaymentAsync(shorter.Id)).Status.ShouldBe(PaymentStatus.Expired);
+        (await client.GetPaymentAsync(usual.Id)).Status.ShouldBe(PaymentStatus.Authorized);
+
+        time.Advance(TimeSpan.FromDays(2));
+        await RunJobAsync(api);
+
+        (await client.GetPaymentAsync(usual.Id)).Status.ShouldBe(PaymentStatus.Expired);
     }
 
     private WebApplicationFactory<Program> WithClock(FakeTimeProvider time, int batchSize = 100) =>

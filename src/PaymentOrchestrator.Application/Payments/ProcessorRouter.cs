@@ -26,6 +26,12 @@ public sealed partial class ProcessorRouter
                     nameof(processors));
             }
 
+            if (processor.Profile.AuthorizationLifetime <= TimeSpan.Zero)
+            {
+                throw new ArgumentException(
+                    $"The processor '{processor.Profile.Name}' must hold the funds of an authorization for some time.", nameof(processors));
+            }
+
             if (processor.Profile.TokenPrefix is { } prefix && !ValidPrefix().IsMatch(prefix))
             {
                 throw new ArgumentException(

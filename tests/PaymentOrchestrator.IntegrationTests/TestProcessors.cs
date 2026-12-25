@@ -38,3 +38,21 @@ internal static class TestProcessors
         return services;
     }
 }
+
+/// <summary>A processor that approves and confirms everything.</summary>
+internal sealed class ApprovingProcessor(ProcessorProfile profile) : IPaymentProcessor
+{
+    public ProcessorProfile Profile => profile;
+
+    public Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult(new AuthorizationResult(AuthorizationOutcome.Approved));
+
+    public Task<bool> CaptureAsync(PaymentOperationRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
+
+    public Task<bool> VoidAsync(PaymentOperationRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
+
+    public Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
+
+    public Task<AuthorizationStatusResult> GetAuthorizationAsync(Guid authorizationId, CancellationToken cancellationToken) =>
+        Task.FromResult(new AuthorizationStatusResult(AuthorizationStatus.Approved));
+}

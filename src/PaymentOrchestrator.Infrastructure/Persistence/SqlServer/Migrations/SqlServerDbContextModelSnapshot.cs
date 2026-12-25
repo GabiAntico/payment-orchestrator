@@ -17,7 +17,7 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224175910_AddPaymentReference";
+    public override string LastMigrationId => "20261225074328_AddAuthorizationExpiry";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -139,6 +139,9 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<DateTimeOffset?>("AuthorizationExpiresAt")
+                    .HasColumnType("datetimeoffset");
+
                 b.Property<DateTimeOffset?>("AuthorizedAt")
                     .HasColumnType("datetimeoffset");
 
@@ -224,7 +227,7 @@ partial class SqlServerDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("MerchantId", "Reference");
 
-                b.HasIndex("Status", "AuthorizedAt");
+                b.HasIndex("Status", "AuthorizationExpiresAt");
 
                 b.HasIndex("MerchantId", "CreatedAt", "Id");
 

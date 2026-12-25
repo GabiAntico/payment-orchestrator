@@ -70,7 +70,7 @@ stateDiagram-v2
     Unknown --> Failed: the processor confirms it never processed it
     Authorized --> Captured
     Authorized --> Voided
-    Authorized --> Expired: not captured in 7 days
+    Authorized --> Expired: not captured in time (7 days)
     Captured --> PartiallyRefunded
     Captured --> Refunded
     PartiallyRefunded --> PartiallyRefunded: another partial refund
@@ -79,7 +79,7 @@ stateDiagram-v2
 
 - The state machine lives in the domain. An invalid transition fails with a clear error and changes nothing. Every broken rule has a stable error code (for example `payment.invalid_transition`, `payment.refund_exceeds_captured_amount`), so clients can react to it.
 - **Capture is total** (partial capture is out of scope). **Refunds can be partial**, and the sum of refunds can never exceed the captured amount.
-- An authorization that is not captured within **7 days** expires. A background job marks it `Expired` at startup and every 15 minutes (D-022); a capture after the 7 days fails even before the job runs.
+- An authorization that is not captured within **7 days** expires, or sooner if its processor holds the funds for less time (D-056). The payment says when, in `authorizationExpiresAt`. A background job marks it `Expired` at startup and every 15 minutes (D-022); a capture after that time fails even before the job runs.
 - **A payment can carry the merchant's own `reference`**, such as an order number. It is optional, 1 to 64 visible ASCII characters with no spaces, and it never changes. It is returned with the payment, sent in every one of its events, and matched exactly by `GET /api/v1/payments?reference=`. It is not unique: an order paid again after a decline has two payments with its reference (D-054).
 - Merchants capture (`POST /api/v1/payments/{id}/capture`) or void (`POST /api/v1/payments/{id}/void`) an Authorized payment. The change is saved only when the processor confirms it; otherwise nothing changes and the answer is `503` (`processor_unavailable`), safe to retry.
 - Merchants list their payments with `GET /api/v1/payments`, newest first: by status, processor, reference and days of creation (UTC), a page at a time. Each item has the payment's amounts, status and processor; `GET /api/v1/payments/{id}` adds its attempts and its refunds, oldest first (D-038, D-040).

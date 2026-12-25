@@ -27,12 +27,11 @@ public interface IPaymentRepository
     Task<Payment?> FindForUpdateAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Authorized payments authorized at or before <paramref name="authorizedBefore"/>, of every merchant,
-    /// ordered by authorization time and id: for the expiry job, which then changes each one through its
-    /// merchant. Pass the last one read as <paramref name="after"/> to read the next page.
+    /// Authorized payments whose authorization expires at or before <paramref name="expiredBy"/>, of every merchant,
+    /// ordered by that time and id: for the expiry job, which then changes each one through its merchant. Pass the last one read as <paramref name="after"/> to read the next page.
     /// </summary>
-    Task<IReadOnlyList<DueAuthorization>> FindAuthorizedBeforeAsync(
-        DateTimeOffset authorizedBefore, DueAuthorization? after, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<DueAuthorization>> FindExpiredAuthorizationsAsync(
+        DateTimeOffset expiredBy, DueAuthorization? after, int limit, CancellationToken cancellationToken);
 
     /// <summary>
     /// Unknown payments, of every merchant, last changed at or before <paramref name="changedBefore"/>, ordered
@@ -44,9 +43,9 @@ public interface IPaymentRepository
 
 /// <summary>
 /// An Authorized payment due to expire, with its merchant so every lookup stays scoped to the merchant,
-/// and its authorization time to page through them.
+/// and its expiry time to page through them.
 /// </summary>
-public sealed record DueAuthorization(Guid MerchantId, Guid PaymentId, DateTimeOffset AuthorizedAt);
+public sealed record DueAuthorization(Guid MerchantId, Guid PaymentId, DateTimeOffset ExpiresAt);
 
 /// <summary>An Unknown payment to resolve, with its merchant and its last change time to page through them.</summary>
 public sealed record UnknownPayment(Guid MerchantId, Guid PaymentId, DateTimeOffset UpdatedAt);

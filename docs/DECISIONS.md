@@ -222,8 +222,8 @@ Architecture, technology and process decisions, with the reasoning behind them. 
 
 - **Status:** Accepted · 2026-12-17
 - **Decision:**
-  - A `BackgroundService` in the API, `AuthorizationExpiryJob`, marks `Expired` the Authorized payments authorized 7 days ago or more. It runs at startup and then on a `PeriodicTimer` (`AuthorizationExpiry:Interval`, 15 minutes by default). It can be turned off (`AuthorizationExpiry:Enabled`).
-  - It reads due payments in pages (`BatchSize`, 100 by default; index on `Status, AuthorizedAt`), with keyset paging on `(AuthorizedAt, Id)`: each page starts after the last payment read. It expires each one in its own scope and transaction, and checks the payment again before expiring it.
+  - A `BackgroundService` in the API, `AuthorizationExpiryJob`, marks `Expired` the Authorized payments authorized 7 days ago or more (since D-056, those whose own expiry time has passed). It runs at startup and then on a `PeriodicTimer` (`AuthorizationExpiry:Interval`, 15 minutes by default). It can be turned off (`AuthorizationExpiry:Enabled`).
+  - It reads due payments in pages (`BatchSize`, 100 by default; index on `Status, AuthorizationExpiresAt`), with keyset paging on `(AuthorizationExpiresAt, Id)`: each page starts after the last payment read. It expires each one in its own scope and transaction, and checks the payment again before expiring it.
   - **One failure never blocks the rest:** a payment that fails (a deadlock, a timeout) is logged with its id and retried at the next run, and the run goes on. Because of the keyset paging, payments that keep failing can never fill every page and hide the ones behind them.
   - **No processor call:** processors release an expired authorization's funds themselves. The status records what already happened.
   - **Races:** a capture or void that saves first wins. The job's save then hits the payment's version (D-020) and skips that payment. Two API instances running the job at once are safe for the same reason: one of them expires each payment.
@@ -889,3 +889,17 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **A `processor` field in the payment request:** it could contradict the token, and a merchant that forgets it would still have its card approved by a simulator.
   - **Letting the simulated processors refuse the tokens they do not know:** `tok_approved` is only an example, and merchants of the demo may use any.
   - **Trying each processor until one accepts the token:** every other one would see a token that is not theirs.
+
+## D-056 — Each processor's authorizations last their own time
+
+- **Status:** Accepted · 2026-12-25
+- **Context:** every authorization expired 7 days after it was made, a constant of the domain. Mercado Pago (plan #68) holds the funds of an order for less, 5 days. With the constant, a payment would look `Authorized` for two days after its processor had released the money, and its capture would fail.
+- **Decision:**
+  - **The processor's profile says how long it holds the funds** (`AuthorizationLifetime`, 7 days unless it says otherwise).
+  - **The payment saves when its authorization expires** (`AuthorizationExpiresAt`), once, when it is authorized. It used to be worked out each time from the authorization time. A capture, the expiry job and the API all read the saved time.
+  - The migration gives every payment already authorized the 7 days it had.
+- **Reason:** the date is part of what the merchant was told, so a later change in a processor's profile must not move it. It also keeps the job's query simple: one comparison and one index, whatever the processors.
+- **Rejected alternatives:**
+  - **The shortest lifetime for everyone** (5 days): merchants of the other processors would lose two days for nothing.
+  - **Working it out from the processor's profile when needed:** the job would need a query per lifetime, and a processor taken out of the configuration would leave its payments without an expiry.
+- **Trade-off:** while a new version replaces the old one, the old one can still authorize a payment after the migration ran, and it does not save the new column. That payment would never expire by itself. It can still be captured or voided, so in this demo, with seconds of overlap and a simulated processor, it is accepted.

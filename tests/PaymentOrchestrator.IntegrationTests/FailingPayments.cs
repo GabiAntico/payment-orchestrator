@@ -39,9 +39,9 @@ internal sealed class FailingPayments
                 ? throw new TimeoutException("The database did not answer in time.")
                 : inner.FindForUpdateAsync(merchantId, paymentId, cancellationToken);
 
-        public Task<IReadOnlyList<DueAuthorization>> FindAuthorizedBeforeAsync(
-            DateTimeOffset authorizedBefore, DueAuthorization? after, int limit, CancellationToken cancellationToken) =>
-            inner.FindAuthorizedBeforeAsync(authorizedBefore, after, limit, cancellationToken);
+        public Task<IReadOnlyList<DueAuthorization>> FindExpiredAuthorizationsAsync(
+            DateTimeOffset expiredBy, DueAuthorization? after, int limit, CancellationToken cancellationToken) =>
+            inner.FindExpiredAuthorizationsAsync(expiredBy, after, limit, cancellationToken);
 
         public Task<IReadOnlyList<UnknownPayment>> FindUnknownChangedBeforeAsync(
             DateTimeOffset changedBefore, UnknownPayment? after, int limit, CancellationToken cancellationToken) =>

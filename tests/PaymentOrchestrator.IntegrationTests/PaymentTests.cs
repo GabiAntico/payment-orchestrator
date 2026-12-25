@@ -40,7 +40,7 @@ public class PaymentTests(ApiFactory factory)
         payment.Status.ShouldBe(PaymentStatus.Authorized);
         payment.Amount.ShouldBe(1050);
         payment.Currency.ShouldBe(Currency.USD);
-        payment.AuthorizationExpiresAt.ShouldBe(payment.AuthorizedAt + Payment.AuthorizationLifetime);
+        payment.AuthorizationExpiresAt.ShouldBe(payment.AuthorizedAt + Payment.DefaultAuthorizationLifetime);
         response.Headers.Location!.ToString().ShouldEndWith($"/api/v1/payments/{payment.Id}");
 
         var read = await client.GetAsync(response.Headers.Location, CancellationToken);

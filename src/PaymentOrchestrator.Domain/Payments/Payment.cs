@@ -9,8 +9,8 @@ namespace PaymentOrchestrator.Domain.Payments;
 /// </summary>
 public sealed class Payment
 {
-    /// <summary>An authorization not captured within this time expires.</summary>
-    public static readonly TimeSpan AuthorizationLifetime = TimeSpan.FromDays(7);
+    /// <summary>An authorization not captured within this time expires, unless its processor holds the funds for another time.</summary>
+    public static readonly TimeSpan DefaultAuthorizationLifetime = TimeSpan.FromDays(7);
 
     public const int MaxPaymentMethodTokenLength = 64;
 
@@ -115,7 +115,11 @@ public sealed class Payment
 
     public DateTimeOffset? CapturedAt { get; private set; }
 
-    public DateTimeOffset? AuthorizationExpiresAt => AuthorizedAt + AuthorizationLifetime;
+    /// <summary>
+    /// When the authorization can no longer be captured. Saved when the payment is authorized, so a change in the
+    /// processor's lifetime never moves the date the merchant was given (D-056).
+    /// </summary>
+    public DateTimeOffset? AuthorizationExpiresAt { get; private set; }
 
     /// <summary>How much can still be refunded: the captured amount minus previous refunds.</summary>
     public Money RefundableAmount =>
@@ -206,22 +210,17 @@ public sealed class Payment
     }
 
     /// <summary>A processor approved the payment, or an Unknown payment turned out approved.</summary>
-    public void Authorize(DateTimeOffset now)
-    {
-        TransitionTo(PaymentStatus.Authorized, now, () =>
-        {
-            AuthorizedAt = now;
-            StatusReason = null;
-        });
-    }
+    /// <param name="lifetime">How long the processor holds the funds; <see cref="DefaultAuthorizationLifetime"/> if null.</param>
+    public void Authorize(DateTimeOffset now, TimeSpan? lifetime = null) => TransitionToAuthorized(now, now, lifetime);
 
     /// <summary>
     /// An Unknown payment turned out authorized: the processor says so (D-027). It counts as authorized
     /// from when its latest attempt started: the processor cannot have authorized it earlier, so its
     /// authorization never outlives the processor's.
     /// </summary>
+    /// <param name="lifetime">How long the processor holds the funds; <see cref="DefaultAuthorizationLifetime"/> if null.</param>
     /// <exception cref="InvalidOperationException">The payment is not Unknown.</exception>
-    public void ResolveAsAuthorized(DateTimeOffset now)
+    public void ResolveAsAuthorized(DateTimeOffset now, TimeSpan? lifetime = null)
     {
         // Only the orchestrator resolves payments, never a merchant's request: breaking it is a bug.
         if (Status != PaymentStatus.Unknown)
@@ -229,11 +228,7 @@ public sealed class Payment
             throw new InvalidOperationException($"Only an Unknown payment can be resolved; this one is {Status}.");
         }
 
-        TransitionTo(PaymentStatus.Authorized, now, () =>
-        {
-            AuthorizedAt = attempts.Count > 0 ? attempts[^1].StartedAt : CreatedAt;
-            StatusReason = null;
-        });
+        TransitionToAuthorized(now, attempts.Count > 0 ? attempts[^1].StartedAt : CreatedAt, lifetime);
     }
 
     /// <summary>The issuer refused the payment, for example for insufficient funds.</summary>
@@ -299,6 +294,18 @@ public sealed class Payment
         TransitionTo(RefundedAmount == Amount ? PaymentStatus.Refunded : PaymentStatus.PartiallyRefunded, now);
 
         return refund;
+    }
+
+    private void TransitionToAuthorized(DateTimeOffset now, DateTimeOffset authorizedAt, TimeSpan? lifetime)
+    {
+        var held = lifetime ?? DefaultAuthorizationLifetime;
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(held, TimeSpan.Zero, nameof(lifetime));
+        TransitionTo(PaymentStatus.Authorized, now, () =>
+        {
+            AuthorizedAt = authorizedAt;
+            AuthorizationExpiresAt = authorizedAt + held;
+            StatusReason = null;
+        });
     }
 
     private void TransitionWithReason(PaymentStatus to, string reason, DateTimeOffset now)
