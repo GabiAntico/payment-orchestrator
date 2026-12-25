@@ -18,23 +18,23 @@ internal sealed class PaymentRepository(PaymentOrchestratorDbContext context) : 
 
     // Keyset paging on (AuthorizedAt, Id), served by the (Status, AuthorizedAt) index: each page starts
     // after the previous one, so payments that could not be expired never hide the ones behind them.
-    public async Task<IReadOnlyList<DueAuthorization>> FindAuthorizedBeforeAsync(
-        DateTimeOffset authorizedBefore, DueAuthorization? after, int limit, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DueAuthorization>> FindExpiredAuthorizationsAsync(
+        DateTimeOffset expiredBy, DueAuthorization? after, int limit, CancellationToken cancellationToken)
     {
         var due = context.Set<Payment>()
-            .Where(payment => payment.Status == PaymentStatus.Authorized && payment.AuthorizedAt <= authorizedBefore);
+            .Where(payment => payment.Status == PaymentStatus.Authorized && payment.AuthorizationExpiresAt <= expiredBy);
         if (after is not null)
         {
             due = due.Where(payment =>
-                payment.AuthorizedAt > after.AuthorizedAt
-                || (payment.AuthorizedAt == after.AuthorizedAt && payment.Id.CompareTo(after.PaymentId) > 0));
+                payment.AuthorizationExpiresAt > after.ExpiresAt
+                || (payment.AuthorizationExpiresAt == after.ExpiresAt && payment.Id.CompareTo(after.PaymentId) > 0));
         }
 
         return await due
-            .OrderBy(payment => payment.AuthorizedAt)
+            .OrderBy(payment => payment.AuthorizationExpiresAt)
             .ThenBy(payment => payment.Id)
             .Take(limit)
-            .Select(payment => new DueAuthorization(payment.MerchantId, payment.Id, payment.AuthorizedAt!.Value))
+            .Select(payment => new DueAuthorization(payment.MerchantId, payment.Id, payment.AuthorizationExpiresAt!.Value))
             .ToListAsync(cancellationToken);
     }
 

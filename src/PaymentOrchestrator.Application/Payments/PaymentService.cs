@@ -340,8 +340,7 @@ public sealed class PaymentService(
     /// </summary>
     public Task<IReadOnlyList<DueAuthorization>> FindDueAuthorizationsAsync(
         DueAuthorization? after, int limit, CancellationToken cancellationToken) =>
-        payments.FindAuthorizedBeforeAsync(
-            timeProvider.GetUtcNow() - Payment.AuthorizationLifetime, after, limit, cancellationToken);
+        payments.FindExpiredAuthorizationsAsync(timeProvider.GetUtcNow(), after, limit, cancellationToken);
 
     /// <summary>
     /// Expires an authorization that was not captured in time. No processor call: processors release
@@ -442,12 +441,12 @@ public sealed class PaymentService(
             payment.Id);
     }
 
-    private static UnknownResolution Resolve(Payment payment, AuthorizationStatusResult? status, DateTimeOffset now)
+    private UnknownResolution Resolve(Payment payment, AuthorizationStatusResult? status, DateTimeOffset now)
     {
         switch (status?.Status)
         {
             case AuthorizationStatus.Approved:
-                payment.ResolveAsAuthorized(now);
+                payment.ResolveAsAuthorized(now, AuthorizationLifetimeOf(payment));
                 return UnknownResolution.Authorized;
             case AuthorizationStatus.Declined:
                 payment.Decline(DeclineReason(status.Reason), now);
@@ -460,6 +459,10 @@ public sealed class PaymentService(
                 return UnknownResolution.StillUnknown;
         }
     }
+
+    // The processor just said it authorized the payment, so it is configured.
+    private TimeSpan? AuthorizationLifetimeOf(Payment payment) =>
+        payment.Processor is { } name ? processors.Find(name)?.Profile.AuthorizationLifetime : null;
 
     private static DateTimeOffset LastAttemptStart(Payment payment) =>
         payment.Attempts.Count > 0 ? payment.Attempts[^1].StartedAt : payment.CreatedAt;
@@ -614,12 +617,12 @@ public sealed class PaymentService(
         : reason;
 
     // The payment's status from the route's last answer (docs/PRODUCT.md, "Failover").
-    private static void Apply(AuthorizationResult? result, Payment payment, DateTimeOffset now)
+    private void Apply(AuthorizationResult? result, Payment payment, DateTimeOffset now)
     {
         switch (result?.Outcome)
         {
             case AuthorizationOutcome.Approved:
-                payment.Authorize(now);
+                payment.Authorize(now, AuthorizationLifetimeOf(payment));
                 break;
             case AuthorizationOutcome.Declined:
                 payment.Decline(DeclineReason(result!.Reason), now);

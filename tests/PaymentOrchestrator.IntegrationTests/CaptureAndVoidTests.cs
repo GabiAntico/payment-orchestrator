@@ -73,7 +73,7 @@ public class CaptureAndVoidTests(ApiFactory factory)
         var client = await api.MerchantClientAsync();
         var payment = await client.CreatePaymentAsync();
 
-        time.Advance(Payment.AuthorizationLifetime);
+        time.Advance(Payment.DefaultAuthorizationLifetime);
         var response = await client.PostAsync($"/api/v1/payments/{payment.Id}/capture", null, CancellationToken);
 
         await response.ShouldBeProblemAsync(HttpStatusCode.Conflict, DomainErrorCodes.AuthorizationExpired);

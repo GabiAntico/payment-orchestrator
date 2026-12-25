@@ -168,6 +168,10 @@ public class ProcessorRouterTests
         Should.Throw<ArgumentException>(() => Router(Profile("odd", feeBasisPoints, [Currency.USD], usdFixed: usdFixed)));
 
     [Fact]
+    public void A_processor_must_hold_the_funds_of_an_authorization_for_some_time() =>
+        Should.Throw<ArgumentException>(() => Router(Alpha with { AuthorizationLifetime = TimeSpan.Zero }));
+
+    [Fact]
     public void Two_processors_cannot_share_a_name() =>
         Should.Throw<ArgumentException>(() => Router(Alpha, Profile("alpha", 100, [Currency.USD])));
 

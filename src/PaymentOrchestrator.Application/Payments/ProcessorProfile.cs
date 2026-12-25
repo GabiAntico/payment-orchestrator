@@ -1,4 +1,5 @@
 using PaymentOrchestrator.Domain.Common;
+using PaymentOrchestrator.Domain.Payments;
 
 namespace PaymentOrchestrator.Application.Payments;
 
@@ -27,6 +28,9 @@ public sealed record ProcessorProfile(
     public const int MaxFeeBasisPoints = 10_000;
 
     private const decimal BasisPointsPerUnit = 10_000m;
+
+    /// <summary>How long it holds the funds of an authorization nobody captures: then the payment expires (D-056).</summary>
+    public TimeSpan AuthorizationLifetime { get; init; } = Payment.DefaultAuthorizationLifetime;
 
     /// <summary>Whether <see cref="Fee"/> can say what the processor charges.</summary>
     public bool IsFeeKnown => FeeBasisPoints is not null;

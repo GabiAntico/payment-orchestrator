@@ -39,7 +39,7 @@ public class PaymentTests
 
         payment.Status.ShouldBe(PaymentStatus.Authorized);
         payment.AuthorizedAt.ShouldBe(Now.AddSeconds(3));
-        payment.AuthorizationExpiresAt.ShouldBe(Now.AddSeconds(3) + Payment.AuthorizationLifetime);
+        payment.AuthorizationExpiresAt.ShouldBe(Now.AddSeconds(3) + Payment.DefaultAuthorizationLifetime);
         payment.StatusReason.ShouldBeNull();
         payment.UpdatedAt.ShouldBe(Now.AddMinutes(5));
     }
@@ -184,6 +184,31 @@ public class PaymentTests
 
         payment.AuthorizedAt.ShouldBe(Now);
         payment.AuthorizationExpiresAt.ShouldBe(Now.AddDays(7));
+    }
+
+    [Fact]
+    public void The_window_is_as_long_as_the_processor_holds_the_funds()
+    {
+        var authorized = PaymentIn(PaymentStatus.Pending);
+        var resolved = PaymentIn(PaymentStatus.Unknown);
+
+        authorized.Authorize(Now, TimeSpan.FromDays(5));
+        resolved.ResolveAsAuthorized(Now.AddHours(1), TimeSpan.FromDays(5));
+
+        authorized.AuthorizationExpiresAt.ShouldBe(Now.AddDays(5));
+        resolved.AuthorizationExpiresAt.ShouldBe(resolved.AuthorizedAt!.Value.AddDays(5));
+        Should.Throw<DomainException>(() => authorized.Capture(Now.AddDays(5))).Code.ShouldBe(DomainErrorCodes.AuthorizationExpired);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void The_window_cannot_be_empty(int seconds)
+    {
+        var payment = PaymentIn(PaymentStatus.Pending);
+
+        Should.Throw<ArgumentOutOfRangeException>(() => payment.Authorize(Now, TimeSpan.FromSeconds(seconds)));
+        payment.Status.ShouldBe(PaymentStatus.Pending);
     }
 
     [Fact]

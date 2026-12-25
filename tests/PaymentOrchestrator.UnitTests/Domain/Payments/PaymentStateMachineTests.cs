@@ -100,7 +100,7 @@ public class PaymentStateMachineTests
                 break;
             case PaymentStatus.Expired:
                 payment.Authorize(Created);
-                payment.Expire(Created + Payment.AuthorizationLifetime);
+                payment.Expire(Created + Payment.DefaultAuthorizationLifetime);
                 break;
             case PaymentStatus.PartiallyRefunded:
                 payment.Authorize(Created);

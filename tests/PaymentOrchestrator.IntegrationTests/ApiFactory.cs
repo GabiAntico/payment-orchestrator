@@ -2,9 +2,12 @@ using DotNet.Testcontainers.Containers;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PaymentOrchestrator.Infrastructure;
 using PaymentOrchestrator.Infrastructure.Persistence;
+using PaymentOrchestrator.Infrastructure.Persistence.Postgres;
+using PaymentOrchestrator.Infrastructure.Persistence.SqlServer;
 using Testcontainers.MsSql;
 using Testcontainers.PostgreSql;
 
@@ -67,14 +70,23 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         _ = Services;
     }
 
+    /// <summary>A database of the test's own on the same server, not created yet: for the tests of the migrations.</summary>
+    public PaymentOrchestratorDbContext NewDatabase() =>
+        Provider == DatabaseProvider.Postgres
+            ? new PostgresDbContext(new DbContextOptionsBuilder<PostgresDbContext>().UseNpgsql(ConnectionStringOf(NewName())).Options)
+            : new SqlServerDbContext(new DbContextOptionsBuilder<SqlServerDbContext>().UseSqlServer(ConnectionStringOf(NewName())).Options);
+
+    private static string NewName() => $"Test{Guid.CreateVersion7():N}";
+
+    // The container's connection string points to the engine's default database.
+    private string ConnectionStringOf(string databaseName) =>
+        Provider == DatabaseProvider.Postgres
+            ? new NpgsqlConnectionStringBuilder(database.GetConnectionString()) { Database = databaseName }.ConnectionString
+            : new SqlConnectionStringBuilder(database.GetConnectionString()) { InitialCatalog = databaseName }.ConnectionString;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        // The container's connection string points to the engine's default database: use one of our own.
-        var connectionString = Provider == DatabaseProvider.Postgres
-            ? new NpgsqlConnectionStringBuilder(database.GetConnectionString()) { Database = DatabaseName }.ConnectionString
-            : new SqlConnectionStringBuilder(database.GetConnectionString()) { InitialCatalog = DatabaseName }.ConnectionString;
-
-        builder.UseSetting($"ConnectionStrings:{DependencyInjection.ConnectionStringName}", connectionString);
+        builder.UseSetting($"ConnectionStrings:{DependencyInjection.ConnectionStringName}", ConnectionStringOf(DatabaseName));
         builder.UseSetting(DependencyInjection.ProviderKey, Provider.ToString());
         builder.UseSetting(DependencyInjection.MigrateOnStartupKey, "true");
 
