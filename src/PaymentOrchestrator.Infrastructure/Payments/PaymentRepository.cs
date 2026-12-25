@@ -16,7 +16,7 @@ internal sealed class PaymentRepository(PaymentOrchestratorDbContext context) : 
     public Task<Payment?> FindForUpdateAsync(Guid merchantId, Guid paymentId, CancellationToken cancellationToken) =>
         Query(merchantId, paymentId).FirstOrDefaultAsync(cancellationToken);
 
-    // Keyset paging on (AuthorizedAt, Id), served by the (Status, AuthorizedAt) index: each page starts
+    // Keyset paging on (AuthorizationExpiresAt, Id), served by the (Status, AuthorizationExpiresAt) index: each page starts
     // after the previous one, so payments that could not be expired never hide the ones behind them.
     public async Task<IReadOnlyList<DueAuthorization>> FindExpiredAuthorizationsAsync(
         DateTimeOffset expiredBy, DueAuthorization? after, int limit, CancellationToken cancellationToken)
