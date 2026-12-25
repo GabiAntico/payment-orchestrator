@@ -32,6 +32,9 @@ public sealed record ProcessorProfile(
     /// <summary>How long it holds the funds of an authorization nobody captures: then the payment expires (D-056).</summary>
     public TimeSpan AuthorizationLifetime { get; init; } = Payment.DefaultAuthorizationLifetime;
 
+    /// <summary>Whether reconciliation can read its daily settlement files (D-033). One without them is left out.</summary>
+    public bool PublishesSettlementFiles { get; init; } = true;
+
     /// <summary>Whether <see cref="Fee"/> can say what the processor charges.</summary>
     public bool IsFeeKnown => FeeBasisPoints is not null;
 

@@ -45,6 +45,8 @@ docker compose up --build
 - API reference (try the endpoints from the browser): http://localhost:8080/scalar
 - Health: http://localhost:8080/health (liveness) and http://localhost:8080/health/ready (readiness: the database answers)
 
+**Mercado Pago (optional):** with the access token of your *test* credentials in `MERCADOPAGO_ACCESS_TOKEN`, the API also has a real processor in its test mode, `mercadopago`. It takes the tokens made by Mercado Pago's card form ([`docs/PRODUCT.md`](docs/PRODUCT.md#mercado-pago-in-test-mode)).
+
 `docker compose down` stops everything; add `-v` to delete the database and the panel's session keys as well.
 
 ### Try it

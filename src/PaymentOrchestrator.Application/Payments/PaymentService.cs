@@ -310,7 +310,7 @@ public sealed class PaymentService(
 
         var processor = ProcessorOf(payment);
         var request = new RefundRequest(
-            payment.ProcessorReference.GetValueOrDefault(), idempotencyKey, command.Amount, payment.ProcessorPaymentId);
+            payment.ProcessorReference.GetValueOrDefault(), idempotencyKey, command.Amount, payment.RefundedAmount, payment.ProcessorPaymentId);
         var confirmed = processor is not null && await CallProcessorAsync(
             token => processor.RefundAsync(request, token), onTimeout: false, onError: false, "refund", payment.Id);
         if (!confirmed)

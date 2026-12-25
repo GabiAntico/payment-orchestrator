@@ -18,13 +18,13 @@ A **payment orchestrator** solves this: the merchant integrates one API once, an
 | ------------------------- | ---------------------------------------------------------------------------------------------------- |
 | **Merchant (API client)** | Calls the REST API with its API key: creates, captures, voids and refunds payments. Receives webhooks. |
 | **Merchant (panel user)** | Signs in to the Blazor panel (JWT): payments, routing rules, processor metrics, reconciliation, webhooks.|
-| **Processors**            | Simulated (see below). They authorize, capture, void and refund, and publish a daily settlement file. |
+| **Processors**            | Simulated (see below). They authorize, capture, void and refund, and publish a daily settlement file. Mercado Pago can be added in its test mode. |
 
 Customers never talk to the orchestrator directly: the merchant sends a **payment method token**, never a card number.
 
 ## Simulated processors
 
-Real processors are out of scope, so the orchestrator talks to simulated ones behind an `IPaymentProcessor` interface. Each has a different personality, so routing decisions matter:
+The orchestrator talks to simulated processors behind an `IPaymentProcessor` interface. One real processor is behind it too, in test mode (see "Mercado Pago, in test mode"). Each has a different personality, so routing decisions matter:
 
 | Processor   | Currencies | Fee           | Behavior                                                         |
 | ----------- | ---------- | ------------- | ---------------------------------------------------------------- |
@@ -49,6 +49,17 @@ Each simulated processor keeps **its own records** of what it did: authorization
 | `tok_settlement_amount_mismatch`  | Approved; the processor settles the capture for 1.00 more                |
 | `tok_settlement_fee_mismatch`     | Approved; the processor keeps a fee 1.00 higher than its rate on the capture |
 | Any other token (`tok_approved`)  | Approved, unless it belongs to one processor (`prefix:…`, see "Routing") |
+
+## Mercado Pago, in test mode
+
+With a test access token (`MercadoPago:AccessToken`), the orchestrator also has the processor `mercadopago`, through Mercado Pago's Orders API (D-058). **It is only for its test mode: the owner enters test credentials, and no money moves.** Without the token it does not exist, and nothing else changes.
+
+- **Credit cards in ARS, in one payment.** Its fee is not known here (`feeBasisPoints: null`).
+- **The card's number never reaches the orchestrator.** Mercado Pago's form, in the customer's browser, changes it for a one-use token. The merchant sends `mp:<card brand>:<token>`, with the brand as Mercado Pago names it (`mp:visa:…`, `mp:master:…`). Such a payment goes only there (see "Routing").
+- **Its declines** use the simulated processors' reasons when they mean the same (`insufficient_funds`, `card_blocked`), and Mercado Pago's own otherwise (`rejected_by_issuer`, `high_risk`…). A malformed or used token is `invalid_card_token`.
+- **A payment under review is `Unknown`** until Mercado Pago decides: the status query settles it.
+- **An authorization lasts 5 days**, not 7.
+- **It is not reconciled:** it publishes no settlement file in the format used here.
 
 ## Money
 
@@ -240,4 +251,4 @@ Every merchant sees only its own payments, rules, webhooks and reconciliation re
 
 ## Out of scope
 
-Real cards and real processors, partial captures, currency conversion, 3-D Secure, chargebacks and disputes, microservices, Kubernetes, Azure, Blazor WebAssembly.
+Real money and production credentials (Mercado Pago is used in its test mode only), debit cards and installments, partial captures, currency conversion, 3-D Secure, chargebacks and disputes, microservices, Kubernetes, Azure, Blazor WebAssembly.

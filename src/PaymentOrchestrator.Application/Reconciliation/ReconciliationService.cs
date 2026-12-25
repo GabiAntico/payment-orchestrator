@@ -34,6 +34,7 @@ public sealed class ReconciliationService(
         var due =
             from offset in Enumerable.Range(0, lookbackDays)
             from profile in processors.Profiles
+            where profile.PublishesSettlementFiles
             let candidate = new DueReconciliation(profile.Name, firstDay.AddDays(offset))
             where !completed.Contains(candidate)
             orderby candidate.Day, candidate.Processor

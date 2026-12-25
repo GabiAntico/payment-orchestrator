@@ -36,6 +36,8 @@ services:
       Database__MigrateOnStartup: "true"
       # Local only: "sa" and a self-signed certificate (TrustServerCertificate) are fine here, never in a deployment.
       ConnectionStrings__PaymentOrchestrator: Server=sqlserver;Database=PaymentOrchestrator;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True
+      # Optional: empty means only the simulated processors (D-058).
+      MercadoPago__AccessToken: ${MERCADOPAGO_ACCESS_TOKEN:-}
     ports:
       - "${API_PORT:-8080}:8080"
 
