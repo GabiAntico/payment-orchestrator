@@ -34,6 +34,12 @@ public sealed class PaymentAttempt
     /// <summary>Why the issuer declined, when <see cref="Outcome"/> is Declined.</summary>
     public string? Reason { get; private set; }
 
+    /// <summary>
+    /// The processor's own id for the payment, when it gives one: what its panel shows, and how it wants later
+    /// operations to name it. <see cref="Id"/> stays the idempotency key (D-057).
+    /// </summary>
+    public string? ProcessorPaymentId { get; private set; }
+
     public DateTimeOffset StartedAt { get; private set; }
 
     public DateTimeOffset? CompletedAt { get; private set; }
@@ -43,6 +49,23 @@ public sealed class PaymentAttempt
     /// from the two times, so reports can add it up in plain SQL on every database (D-042).
     /// </summary>
     public long? DurationMs { get; private set; }
+
+    internal void Identify(string processorPaymentId)
+    {
+        if (!Payment.IsValidProcessorPaymentId(processorPaymentId))
+        {
+            throw new ArgumentException(
+                $"A processor's payment id has 1 to {Payment.MaxProcessorPaymentIdLength} visible ASCII characters, with no spaces.",
+                nameof(processorPaymentId));
+        }
+
+        if (ProcessorPaymentId is not null && ProcessorPaymentId != processorPaymentId)
+        {
+            throw new InvalidOperationException($"Attempt {Number} already is another payment at its processor.");
+        }
+
+        ProcessorPaymentId = processorPaymentId;
+    }
 
     internal void Complete(AttemptOutcome outcome, string? reason, DateTimeOffset now)
     {

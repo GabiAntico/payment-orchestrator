@@ -78,6 +78,9 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             .OnDelete(DeleteBehavior.Restrict);
         builder.Navigation(payment => payment.Attempts).UsePropertyAccessMode(PropertyAccessMode.Field);
 
+        // The latest attempt's.
+        builder.Ignore(payment => payment.ProcessorPaymentId);
+
         // Saved by the unit of work as PaymentEvents rows, not as a relationship (D-028).
         builder.Ignore(payment => payment.NewEvents);
     }

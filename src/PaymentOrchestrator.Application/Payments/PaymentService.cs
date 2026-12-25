@@ -138,6 +138,7 @@ public sealed class PaymentService(
                 OutcomeOf(result),
                 result?.Outcome == AuthorizationOutcome.Declined ? DeclineReason(result.Reason) : null,
                 timeProvider.GetUtcNow());
+            Identify(payment, result?.ProcessorPaymentId);
 
             if (result?.Outcome != AuthorizationOutcome.Unavailable)
             {
@@ -308,7 +309,8 @@ public sealed class PaymentService(
         var refund = payment.Refund(command.Amount, timeProvider.GetUtcNow());
 
         var processor = ProcessorOf(payment);
-        var request = new RefundRequest(payment.ProcessorReference.GetValueOrDefault(), idempotencyKey, command.Amount);
+        var request = new RefundRequest(
+            payment.ProcessorReference.GetValueOrDefault(), idempotencyKey, command.Amount, payment.ProcessorPaymentId);
         var confirmed = processor is not null && await CallProcessorAsync(
             token => processor.RefundAsync(request, token), onTimeout: false, onError: false, "refund", payment.Id);
         if (!confirmed)
@@ -432,9 +434,10 @@ public sealed class PaymentService(
             return null;
         }
 
-        var authorizationId = payment.ProcessorReference.GetValueOrDefault();
+        var query = new AuthorizationQuery(
+            payment.ProcessorReference.GetValueOrDefault(), payment.ProcessorPaymentId, LastAttemptStart(payment));
         return await CallProcessorAsync<AuthorizationStatusResult?>(
-            async token => await processor.GetAuthorizationAsync(authorizationId, token),
+            async token => await processor.GetAuthorizationAsync(query, token),
             onTimeout: null,
             onError: null,
             "status query",
@@ -446,9 +449,11 @@ public sealed class PaymentService(
         switch (status?.Status)
         {
             case AuthorizationStatus.Approved:
+                Identify(payment, status.ProcessorPaymentId);
                 payment.ResolveAsAuthorized(now, AuthorizationLifetimeOf(payment));
                 return UnknownResolution.Authorized;
             case AuthorizationStatus.Declined:
+                Identify(payment, status.ProcessorPaymentId);
                 payment.Decline(DeclineReason(status.Reason), now);
                 return UnknownResolution.Declined;
             case AuthorizationStatus.NotFound when now - LastAttemptStart(payment) >= NotFoundIsFinalAfter:
@@ -498,7 +503,8 @@ public sealed class PaymentService(
         change(payment, timeProvider.GetUtcNow());
 
         var processor = ProcessorOf(payment);
-        var request = new PaymentOperationRequest(payment.ProcessorReference.GetValueOrDefault(), payment.Amount);
+        var request = new PaymentOperationRequest(
+            payment.ProcessorReference.GetValueOrDefault(), payment.Amount, payment.ProcessorPaymentId);
         var confirmed = processor is not null && await CallProcessorAsync(
             token => callProcessor(processor, request, token), onTimeout: false, onError: false, operation, payment.Id);
         if (!confirmed)
@@ -608,6 +614,26 @@ public sealed class PaymentService(
             logger.LogError(exception, "The processor call for the {Operation} of payment {PaymentId} failed.", operation, paymentId);
             return onError;
         }
+    }
+
+    // The id comes from the processor: a bad one must never break the save of an answer that may be a charge.
+    private void Identify(Payment payment, string? processorPaymentId)
+    {
+        if (processorPaymentId is null || processorPaymentId == payment.ProcessorPaymentId)
+        {
+            return;
+        }
+
+        if (payment.ProcessorPaymentId is not null || !Payment.IsValidProcessorPaymentId(processorPaymentId))
+        {
+            logger.LogError(
+                "Processor {Processor} gave payment {PaymentId} an id that cannot be saved; the one it had, if any, stays.",
+                payment.Processor,
+                payment.Id);
+            return;
+        }
+
+        payment.IdentifyAtProcessor(processorPaymentId);
     }
 
     // The reason comes from the processor: it must never break the save of an answer that may be a charge.

@@ -23,10 +23,10 @@ public interface IPaymentProcessor
     Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken);
 
     /// <summary>
-    /// What the processor did with an authorization, by the id it was sent with: to resolve a payment left
+    /// What the processor did with an authorization: to resolve a payment left
     /// <c>Unknown</c> after a timeout or a crash (D-027). A failure or no answer means it cannot tell yet.
     /// </summary>
-    Task<AuthorizationStatusResult> GetAuthorizationAsync(Guid authorizationId, CancellationToken cancellationToken);
+    Task<AuthorizationStatusResult> GetAuthorizationAsync(AuthorizationQuery query, CancellationToken cancellationToken);
 }
 
 /// <param name="AttemptId">
@@ -39,16 +39,27 @@ public sealed record AuthorizationRequest(Guid AttemptId, Money Amount, string P
 /// The authorization at the processor: the id of the attempt it approved (<c>Payment.ProcessorReference</c>).
 /// Repeating a capture or a void of the same authorization is safe: the processor does it once.
 /// </param>
-public sealed record PaymentOperationRequest(Guid AuthorizationId, Money Amount);
+/// <param name="ProcessorPaymentId">The processor's own id for the payment, if it gave one (D-057).</param>
+public sealed record PaymentOperationRequest(Guid AuthorizationId, Money Amount, string? ProcessorPaymentId = null);
 
 /// <param name="IdempotencyKey">
 /// The merchant's key for this refund. The processor does each refund of a payment once per key, so a
 /// retry with the same key never refunds twice.
 /// </param>
-public sealed record RefundRequest(Guid AuthorizationId, string IdempotencyKey, Money Amount);
+/// <param name="ProcessorPaymentId">The processor's own id for the payment, if it gave one (D-057).</param>
+public sealed record RefundRequest(Guid AuthorizationId, string IdempotencyKey, Money Amount, string? ProcessorPaymentId = null);
+
+/// <param name="AuthorizationId">The id the authorization was requested with: <see cref="AuthorizationRequest.AttemptId"/>.</param>
+/// <param name="ProcessorPaymentId">The processor's own id for the payment; null when its answer was lost.</param>
+/// <param name="RequestedAt">When it was requested, for a processor that searches by date.</param>
+public sealed record AuthorizationQuery(Guid AuthorizationId, string? ProcessorPaymentId, DateTimeOffset RequestedAt);
 
 /// <param name="Reason">Why the payment was declined, as reported by the processor.</param>
-public sealed record AuthorizationResult(AuthorizationOutcome Outcome, string? Reason = null);
+/// <param name="ProcessorPaymentId">
+/// The processor's own id for the payment, if it gives one, whatever the outcome (D-057): 1 to 64 visible ASCII
+/// characters.
+/// </param>
+public sealed record AuthorizationResult(AuthorizationOutcome Outcome, string? Reason = null, string? ProcessorPaymentId = null);
 
 public enum AuthorizationOutcome
 {
@@ -66,7 +77,8 @@ public enum AuthorizationOutcome
 }
 
 /// <param name="Reason">Why the issuer declined it, when <see cref="Status"/> is Declined.</param>
-public sealed record AuthorizationStatusResult(AuthorizationStatus Status, string? Reason = null);
+/// <param name="ProcessorPaymentId">The processor's own id for the payment, if it gives one (D-057).</param>
+public sealed record AuthorizationStatusResult(AuthorizationStatus Status, string? Reason = null, string? ProcessorPaymentId = null);
 
 /// <summary>What the processor says it did with an authorization request.</summary>
 public enum AuthorizationStatus

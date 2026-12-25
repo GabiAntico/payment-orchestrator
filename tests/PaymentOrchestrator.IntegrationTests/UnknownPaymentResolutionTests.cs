@@ -220,8 +220,8 @@ public class UnknownPaymentResolutionTests(ApiFactory factory)
         public Task<AuthorizationResult> AuthorizeAsync(AuthorizationRequest request, CancellationToken cancellationToken) =>
             Task.FromResult(new AuthorizationResult(AuthorizationOutcome.Timeout));
 
-        public Task<AuthorizationStatusResult> GetAuthorizationAsync(Guid authorizationId, CancellationToken cancellationToken) =>
-            status(authorizationId);
+        public Task<AuthorizationStatusResult> GetAuthorizationAsync(AuthorizationQuery query, CancellationToken cancellationToken) =>
+            status(query.AuthorizationId);
 
         public Task<bool> CaptureAsync(PaymentOperationRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
 

@@ -59,9 +59,9 @@ public class SimulatorLedgerTests(ApiFactory factory)
         await processor.AuthorizeAsync(
             new AuthorizationRequest(attemptId, new Money(500, Currency.USD), SimulatedProcessor.DeclinedCardBlocked), CancellationToken);
 
-        (await processor.GetAuthorizationAsync(attemptId, CancellationToken))
+        (await processor.GetAuthorizationAsync(new(attemptId, null, default), CancellationToken))
             .ShouldBe(new AuthorizationStatusResult(AuthorizationStatus.Declined, "card_blocked"));
-        (await processor.GetAuthorizationAsync(Guid.CreateVersion7(), CancellationToken)).Status.ShouldBe(AuthorizationStatus.NotFound);
+        (await processor.GetAuthorizationAsync(new(Guid.CreateVersion7(), null, default), CancellationToken)).Status.ShouldBe(AuthorizationStatus.NotFound);
     }
 
     private async Task<Guid> AuthorizationIdAsync(Guid paymentId)

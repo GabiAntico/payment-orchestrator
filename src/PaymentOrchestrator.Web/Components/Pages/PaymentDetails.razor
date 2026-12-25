@@ -136,7 +136,13 @@ else
             {
                 <tr>
                     <td>@attempt.Number</td>
-                    <td>@attempt.Processor</td>
+                    <td>
+                        @attempt.Processor
+                        @if (attempt.ProcessorPaymentId is not null)
+                        {
+                            <small><code>@attempt.ProcessorPaymentId</code></small>
+                        }
+                    </td>
                     <td>
                         @(attempt.Outcome ?? "No answer yet")
                         @if (attempt.Reason is not null)
