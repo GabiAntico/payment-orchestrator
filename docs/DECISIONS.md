@@ -903,3 +903,16 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **The shortest lifetime for everyone** (5 days): merchants of the other processors would lose two days for nothing.
   - **Working it out from the processor's profile when needed:** the job would need a query per lifetime, and a processor taken out of the configuration would leave its payments without an expiry.
 - **Trade-off:** while a new version replaces the old one, the old one can still authorize a payment after the migration ran, and it does not save the new column. That payment would never expire by itself. It can still be captured or voided, so in this demo, with seconds of overlap and a simulated processor, it is accepted.
+
+## D-057 — The processor's own id for a payment
+
+- **Status:** Accepted · 2026-12-25
+- **Context:** the simulated processors know an authorization by the attempt's id, which is also its idempotency key (D-025). Mercado Pago (plan #68) accepts that id as a reference and a key, but captures, cancels and refunds name **its** order id. It is also the id its panel shows.
+- **Decision:**
+  - **The answer to an authorization, or to a status query, can carry the processor's own id** (`ProcessorPaymentId`). It is saved with the attempt, and every capture, void, refund and status query sends it back next to the attempt's id. The adapter uses the one its processor wants.
+  - **The attempt's id stays the idempotency key.** It exists before the call, so it is the one that survives a lost answer. A status query also says when the attempt started, for a processor whose search needs dates.
+  - **A bad id never loses an answer:** one that is not 1 to 64 visible ASCII characters, or that differs from the one already saved, is logged and left out, and the payment keeps its outcome.
+  - The API shows it in each attempt, and the panel under the processor's name, to find the payment on the other side.
+- **Rejected alternatives:**
+  - **Looking the payment up at the processor before each operation,** by the attempt's id: one more call each time, on a search that may lag behind a payment made a second ago.
+  - **Replacing `ProcessorReference` with it:** it is not known until the processor answers, and reconciliation and the simulators match by the attempt's id.

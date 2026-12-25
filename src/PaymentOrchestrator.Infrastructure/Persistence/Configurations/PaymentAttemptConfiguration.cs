@@ -19,6 +19,7 @@ internal sealed class PaymentAttemptConfiguration : IEntityTypeConfiguration<Pay
         builder.Property(attempt => attempt.Processor).HasMaxLength(Payment.MaxProcessorLength).IsUnicode(false);
         builder.Property(attempt => attempt.Outcome).HasConversion<string>().HasMaxLength(OutcomeMaxLength).IsUnicode(false);
         builder.Property(attempt => attempt.Reason).HasMaxLength(Payment.MaxStatusReasonLength).IsUnicode(false);
+        builder.Property(attempt => attempt.ProcessorPaymentId).HasMaxLength(Payment.MaxProcessorPaymentIdLength).IsUnicode(false);
 
         builder.HasIndex("PaymentId", nameof(PaymentAttempt.Number)).IsUnique();
     }

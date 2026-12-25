@@ -53,6 +53,6 @@ internal sealed class ApprovingProcessor(ProcessorProfile profile) : IPaymentPro
 
     public Task<bool> RefundAsync(RefundRequest request, CancellationToken cancellationToken) => Task.FromResult(true);
 
-    public Task<AuthorizationStatusResult> GetAuthorizationAsync(Guid authorizationId, CancellationToken cancellationToken) =>
+    public Task<AuthorizationStatusResult> GetAuthorizationAsync(AuthorizationQuery query, CancellationToken cancellationToken) =>
         Task.FromResult(new AuthorizationStatusResult(AuthorizationStatus.Approved));
 }

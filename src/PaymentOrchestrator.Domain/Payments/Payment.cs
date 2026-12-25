@@ -20,6 +20,8 @@ public sealed class Payment
 
     public const int MaxReferenceLength = 64;
 
+    public const int MaxProcessorPaymentIdLength = 64;
+
     // The whole state machine in one table: from each status, the statuses it can move to.
     // Statuses missing from the table are final.
     private static readonly FrozenDictionary<PaymentStatus, PaymentStatus[]> AllowedTransitions =
@@ -84,6 +86,12 @@ public sealed class Payment
     /// every capture, void and refund.
     /// </summary>
     public Guid? ProcessorReference { get; private set; }
+
+    /// <summary>
+    /// <see cref="Processor"/>'s own id for the payment; null when it gave none. Sent with every capture, void and
+    /// refund next to <see cref="ProcessorReference"/> (D-057).
+    /// </summary>
+    public string? ProcessorPaymentId => attempts.Count > 0 ? attempts[^1].ProcessorPaymentId : null;
 
     /// <summary>Every call to a processor to authorize the payment, in order.</summary>
     public IReadOnlyList<PaymentAttempt> Attempts => attempts;
@@ -162,7 +170,13 @@ public sealed class Payment
     /// CSV cell, and matched exactly by the payments list.
     /// </summary>
     public static bool IsValidReference(string reference) =>
-        reference is { Length: > 0 and <= MaxReferenceLength } && reference.All(character => character is > ' ' and <= '~');
+        reference is { Length: > 0 and <= MaxReferenceLength } && IsVisibleAscii(reference);
+
+    /// <summary>1 to <see cref="MaxProcessorPaymentIdLength"/> visible ASCII characters, with no spaces.</summary>
+    public static bool IsValidProcessorPaymentId(string id) =>
+        id is { Length: > 0 and <= MaxProcessorPaymentIdLength } && IsVisibleAscii(id);
+
+    private static bool IsVisibleAscii(string text) => text.All(character => character is > ' ' and <= '~');
 
     /// <summary>
     /// Starts an attempt to authorize the payment with a processor, before calling it. A new attempt
@@ -207,6 +221,19 @@ public sealed class Payment
         }
 
         attempts[^1].Complete(outcome, reason, now);
+    }
+
+    /// <summary>The processor of the latest attempt gave its own id for the payment. It never changes afterwards.</summary>
+    /// <exception cref="ArgumentException">See <see cref="IsValidProcessorPaymentId"/>.</exception>
+    /// <exception cref="InvalidOperationException">No attempt was made, or it already has another id.</exception>
+    public void IdentifyAtProcessor(string processorPaymentId)
+    {
+        if (attempts.Count == 0)
+        {
+            throw new InvalidOperationException("The payment was not sent to any processor.");
+        }
+
+        attempts[^1].Identify(processorPaymentId);
     }
 
     /// <summary>A processor approved the payment, or an Unknown payment turned out approved.</summary>

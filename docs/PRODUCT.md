@@ -125,7 +125,7 @@ A **circuit breaker** per processor skips a processor that keeps failing, for a 
 
 ## Failover: never charge twice
 
-Every call to a processor is recorded as a **payment attempt** (processor, outcome, latency). Attempts are saved before the processor is called and shown, in order, in the payment's `attempts`. The domain refuses a new attempt unless the previous one was Unavailable, and no attempt starts when it could still be running after the idempotency key counts as abandoned (2 minutes, D-019). What happens after a failed attempt depends on whether the processor could have charged the customer:
+Every call to a processor is recorded as a **payment attempt** (processor, outcome, latency). Attempts are saved before the processor is called and shown, in order, in the payment's `attempts`. A processor that has its own id for the payment gives it with its answer, and the attempt shows it as `processorPaymentId` (D-057). The domain refuses a new attempt unless the previous one was Unavailable, and no attempt starts when it could still be running after the idempotency key counts as abandoned (2 minutes, D-019). What happens after a failed attempt depends on whether the processor could have charged the customer:
 
 | Processor response                                   | Could it have charged? | What the orchestrator does                                                    |
 | ---------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------- |

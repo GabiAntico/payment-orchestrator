@@ -113,12 +113,14 @@ public sealed record RefundResponse(
 /// <param name="Number">1 for the first attempt, 2 for the first failover, and so on.</param>
 /// <param name="Outcome">Null while the call is in progress, or if it never finished.</param>
 /// <param name="Reason">Why the issuer declined, when <paramref name="Outcome"/> is Declined.</param>
+/// <param name="ProcessorPaymentId">The processor's own id for the payment, to find it there; null when it gave none.</param>
 /// <param name="DurationMs">How long the processor took to answer, in milliseconds.</param>
 public sealed record PaymentAttemptResponse(
     int Number,
     string Processor,
     AttemptOutcome? Outcome,
     string? Reason,
+    string? ProcessorPaymentId,
     DateTimeOffset StartedAt,
     DateTimeOffset? CompletedAt,
     long? DurationMs)
@@ -129,6 +131,7 @@ public sealed record PaymentAttemptResponse(
             attempt.Processor,
             attempt.Outcome,
             attempt.Reason,
+            attempt.ProcessorPaymentId,
             attempt.StartedAt,
             attempt.CompletedAt,
             attempt.DurationMs);

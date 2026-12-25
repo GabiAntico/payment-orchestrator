@@ -176,6 +176,42 @@ public class PaymentTests
         Should.Throw<ArgumentException>(() => Payment.Create(Guid.Empty, Usd(1000), "tok_approved", Now));
 
     [Fact]
+    public void The_processors_own_id_belongs_to_the_attempt_and_never_changes()
+    {
+        var payment = Payment.Create(Guid.CreateVersion7(), Usd(1000), "tok_approved", Now);
+        Should.Throw<InvalidOperationException>(() => payment.IdentifyAtProcessor("first-1"));
+        payment.ProcessorPaymentId.ShouldBeNull();
+
+        payment.StartAttempt("alpha", Now);
+        payment.CompleteAttempt(AttemptOutcome.Unavailable, null, Now);
+        payment.IdentifyAtProcessor("first-1");
+        payment.ProcessorPaymentId.ShouldBe("first-1");
+
+        payment.StartAttempt("bravo", Now);
+        payment.ProcessorPaymentId.ShouldBeNull();
+        payment.IdentifyAtProcessor("second-2");
+        payment.IdentifyAtProcessor("second-2");
+
+        payment.ProcessorPaymentId.ShouldBe("second-2");
+        payment.Attempts.Select(attempt => attempt.ProcessorPaymentId).ShouldBe(["first-1", "second-2"]);
+        Should.Throw<InvalidOperationException>(() => payment.IdentifyAtProcessor("third-3"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("two words")]
+    [InlineData("ñandú")]
+    public void A_processors_id_is_visible_ascii(string id)
+    {
+        var payment = Payment.Create(Guid.CreateVersion7(), Usd(1000), "tok_approved", Now);
+        payment.StartAttempt("alpha", Now);
+
+        Should.Throw<ArgumentException>(() => payment.IdentifyAtProcessor(id));
+        Should.Throw<ArgumentException>(() => payment.IdentifyAtProcessor(new string('x', Payment.MaxProcessorPaymentIdLength + 1)));
+        payment.IdentifyAtProcessor(new string('x', Payment.MaxProcessorPaymentIdLength));
+    }
+
+    [Fact]
     public void Authorizing_starts_the_seven_day_authorization_window()
     {
         var payment = PaymentIn(PaymentStatus.Pending);

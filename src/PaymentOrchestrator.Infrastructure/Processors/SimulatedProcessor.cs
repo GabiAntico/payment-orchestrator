@@ -67,14 +67,15 @@ internal sealed class SimulatedProcessor(ProcessorProfile profile, IServiceScope
         return answer;
     }
 
-    public async Task<AuthorizationStatusResult> GetAuthorizationAsync(Guid authorizationId, CancellationToken cancellationToken)
+    public async Task<AuthorizationStatusResult> GetAuthorizationAsync(AuthorizationQuery query, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(query);
         await using var scope = scopes.CreateAsyncScope();
         var authorization = await scope.ServiceProvider.GetRequiredService<PaymentOrchestratorDbContext>().Set<SimulatorOperation>()
             .AsNoTracking()
             .FirstOrDefaultAsync(
                 operation => operation.Processor == profile.Name
-                    && operation.AuthorizationId == authorizationId
+                    && operation.AuthorizationId == query.AuthorizationId
                     && operation.Kind == SimulatorOperationKind.Authorization,
                 cancellationToken);
 

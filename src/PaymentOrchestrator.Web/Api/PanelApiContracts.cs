@@ -48,7 +48,9 @@ public sealed record PaymentDetail(
     public long LeftToRefund => Amount - RefundedAmount;
 }
 
-public sealed record PaymentAttempt(int Number, string Processor, string? Outcome, string? Reason, DateTimeOffset StartedAt, long? DurationMs);
+/// <param name="ProcessorPaymentId">The processor's own id for the payment; null when it gave none.</param>
+public sealed record PaymentAttempt(
+    int Number, string Processor, string? Outcome, string? Reason, string? ProcessorPaymentId, DateTimeOffset StartedAt, long? DurationMs);
 
 public sealed record PaymentRefund(Guid Id, long Amount, string Currency, DateTimeOffset CreatedAt);
 
