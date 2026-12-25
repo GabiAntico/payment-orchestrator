@@ -884,7 +884,7 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Such a payment goes to that processor or nowhere.** The merchant's rules do not apply, because they choose among processors that could all charge it. There is no failover either, for the same reason.
   - **An unknown prefix goes nowhere,** so a token sent to an orchestrator without that processor's credentials ends as `Failed` (`no_processor_available`), never as a simulated approval.
   - **The other way round too:** such a processor never gets a token without its prefix, and a rule that names it is refused when it is saved.
-  - **Its fee can be unknown** (`feeBasisPoints: null`): it depends on the merchant's own agreement, and it is never compared with another by price. A processor that takes any token must have one.
+  - **Its fee can be unknown** (`feeBasisPoints: null`): it depends on the merchant's own agreement, and it is never compared with another by price. Reconciliation then compares the captured amounts and not the fees. A processor that takes any token must have one.
 - **Rejected alternatives:**
   - **A `processor` field in the payment request:** it could contradict the token, and a merchant that forgets it would still have its card approved by a simulator.
   - **Letting the simulated processors refuse the tokens they do not know:** `tok_approved` is only an example, and merchants of the demo may use any.

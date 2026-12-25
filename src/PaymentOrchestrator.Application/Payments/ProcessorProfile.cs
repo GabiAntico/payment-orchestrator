@@ -28,12 +28,16 @@ public sealed record ProcessorProfile(
 
     private const decimal BasisPointsPerUnit = 10_000m;
 
+    /// <summary>Whether <see cref="Fee"/> can say what the processor charges.</summary>
+    public bool IsFeeKnown => FeeBasisPoints is not null;
+
     /// <summary>Whether it only takes the tokens of its own card form.</summary>
     public bool TakesOnlyOwnTokens => TokenPrefix is not null;
 
     public bool Supports(Currency currency) => Currencies.Contains(currency);
 
     /// <summary>What the processor charges for a payment of this amount, rounded to the minor unit.</summary>
+    /// <exception cref="InvalidOperationException">Its fee is not known: see <see cref="IsFeeKnown"/>.</exception>
     public Money Fee(Money amount)
     {
         if (!Supports(amount.Currency))

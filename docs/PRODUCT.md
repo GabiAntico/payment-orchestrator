@@ -198,7 +198,7 @@ A reconciliation job (every hour) compares each processor's file of every past d
 | Missing in our records       | The processor settled something the orchestrator does not know about. |
 | Missing in settlement        | The orchestrator captured a payment the processor did not settle.     |
 | Amount or currency mismatch  | Both sides know the payment, with different amounts.                 |
-| Fee mismatch                 | The processor charged a different fee than its agreed rate.          |
+| Fee mismatch                 | The processor charged a different fee than its agreed rate. Not checked when the rate is not known here (`feeBasisPoints: null`). |
 | Status mismatch              | The processor settled a capture of a payment the orchestrator has as voided, expired, authorized or unknown (D-035). |
 
 The two sides record an operation a moment apart, so midnight can fall in between: a capture the processor settled at 23:59:59 and the orchestrator saved at 00:00:01 is no discrepancy. Captures match by authorization; refunds, which share no id, by authorization and amount.
