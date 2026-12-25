@@ -99,11 +99,11 @@ else
                                     var chosen = rule.Processors[slot];
                                     <select name="@Field(index, $"Processors[{slot}]")" aria-label="Rule @number processor @(slot + 1)">
                                         <option value="" selected="@string.IsNullOrEmpty(chosen)">—</option>
-                                        @foreach (var processor in processors)
+                                        @foreach (var processor in choices)
                                         {
                                             <option value="@processor.Name" selected="@(chosen == processor.Name)">@processor.Name</option>
                                         }
-                                        @if (!string.IsNullOrEmpty(chosen) && processors.All(processor => processor.Name != chosen))
+                                        @if (!string.IsNullOrEmpty(chosen) && choices.All(processor => processor.Name != chosen))
                                         {
                                             <option value="@chosen" selected>@chosen (not available)</option>
                                         }
@@ -141,7 +141,13 @@ else
             @foreach (var processor in processors)
             {
                 <tr data-processor="@processor.Name">
-                    <td><code>@processor.Name</code></td>
+                    <td>
+                        <code>@processor.Name</code>
+                        @if (processor.TakesOnlyOwnTokens)
+                        {
+                            <span class="hint">own card form only</span>
+                        }
+                    </td>
                     <td>@string.Join(", ", processor.Currencies)</td>
                     <td>@Display.Fee(processor)</td>
                     <td><Badge Text="@Display.Words(processor.Circuit)" Tone="Display.CircuitTone(processor.Circuit)" /></td>
@@ -150,10 +156,17 @@ else
         </tbody>
     </table></div>
     <p class="hint">An open circuit means the processor kept failing: payments skip it for a while, then try it again.</p>
+    @if (processors.Count > choices.Count)
+    {
+        <p class="hint">A processor marked “own card form only” takes the payments made with its form, and no others: rules do not apply to it.</p>
+    }
 }
 
 @code {
     private List<Processor>? processors;
+
+    // The ones a rule can name.
+    private List<Processor> choices = [];
     private List<string> currencies = [];
     private RoutingRules? savedNow;
     private DateTimeOffset? updatedAt;
@@ -170,8 +183,8 @@ else
     [SupplyParameterFromQuery(Name = "saved")]
     private bool Saved { get; set; }
 
-    // One slot per processor, up to what a rule can hold.
-    private int Slots => Math.Clamp(processors?.Count ?? 1, 1, RoutingForm.MaxProcessors);
+    // One slot per processor that can be chosen, up to what a rule can hold.
+    private int Slots => Math.Clamp(choices.Count, 1, RoutingForm.MaxProcessors);
 
     // Runs on every request, a form post included, before the form is handled.
     protected override async Task OnInitializedAsync()
@@ -196,6 +209,7 @@ else
             return;
         }
 
+        choices = [.. found.Value.Where(processor => !processor.TakesOnlyOwnTokens)];
         if (Input is null)
         {
             // Opening the page: the form starts from the saved rules and remembers their revision (D-041).
@@ -206,12 +220,12 @@ else
                 return;
             }
 
-            Input = new RoutingInput { ETag = rules.Value.ETag, Rules = RoutingForm.From(rules.Value.Rules, Math.Clamp(found.Value.Count, 1, RoutingForm.MaxProcessors)) };
+            Input = new RoutingInput { ETag = rules.Value.ETag, Rules = RoutingForm.From(rules.Value.Rules, Slots) };
             updatedAt = rules.Value.UpdatedAt;
         }
 
         processors = found.Value;
-        currencies = [.. processors.SelectMany(processor => processor.Currencies).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        currencies = [.. choices.SelectMany(processor => processor.Currencies).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
     private async Task HandleAsync()
@@ -227,7 +241,7 @@ else
             return;
         }
 
-        if (!RoutingForm.TryBuild(Input.Rules, processors, out var rules, out errors))
+        if (!RoutingForm.TryBuild(Input.Rules, choices, out var rules, out errors))
         {
             return;
         }

@@ -24,6 +24,7 @@ public static class DomainErrorCodes
     public const string AmountRangeNeedsCurrency = "routing.amount_range_needs_currency";
     public const string TooManyRoutingRules = "routing.too_many_rules";
     public const string UnknownProcessor = "routing.unknown_processor";
+    public const string ProcessorTakesOnlyItsOwnTokens = "routing.processor_takes_only_its_own_tokens";
     public const string ProcessorDoesNotAcceptCurrency = "routing.processor_does_not_accept_currency";
     public const string InvalidWebhookUrl = "webhook.invalid_url";
     public const string WebhookDeliveryPending = "webhook.delivery_pending";

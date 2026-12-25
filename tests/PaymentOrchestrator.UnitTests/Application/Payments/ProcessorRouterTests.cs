@@ -32,7 +32,7 @@ public class ProcessorRouterTests
         // 9_223_372_036_854_775_807 * 1.9 % = 175_244_068_700_240_740.33; a long multiplication would wrap.
         Alpha.Fee(new Money(long.MaxValue, Currency.USD)).ShouldBe(new Money(175_244_068_700_240_740, Currency.USD));
         Bravo.Fee(new Money(long.MaxValue, Currency.USD)).Amount.ShouldBeGreaterThan(Alpha.Fee(new Money(long.MaxValue, Currency.USD)).Amount);
-        Names(Router(Bravo, Alpha).Route(new Money(long.MaxValue, Currency.USD))).ShouldBe(["alpha", "bravo"]);
+        Names(Router(Bravo, Alpha).Route(new Money(long.MaxValue, Currency.USD), "tok_approved")).ShouldBe(["alpha", "bravo"]);
     }
 
     [Fact]
@@ -44,8 +44,8 @@ public class ProcessorRouterTests
     {
         var router = Router(Bravo, Charlie, Alpha);
 
-        Names(router.Route(new Money(10_000, Currency.USD))).ShouldBe(["alpha", "charlie", "bravo"]);
-        Names(router.Route(new Money(10_000, Currency.ARS))).ShouldBe(["alpha", "bravo"]);
+        Names(router.Route(new Money(10_000, Currency.USD), "tok_approved")).ShouldBe(["alpha", "charlie", "bravo"]);
+        Names(router.Route(new Money(10_000, Currency.ARS), "tok_approved")).ShouldBe(["alpha", "bravo"]);
     }
 
     [Fact]
@@ -55,13 +55,13 @@ public class ProcessorRouterTests
         var router = Router(
             Profile("fixed", 100, [Currency.USD], usdFixed: 30), Profile("percent", 300, [Currency.USD]));
 
-        Names(router.Route(new Money(1000, Currency.USD))).ShouldBe(["percent", "fixed"]);
-        Names(router.Route(new Money(100_000, Currency.USD))).ShouldBe(["fixed", "percent"]);
+        Names(router.Route(new Money(1000, Currency.USD), "tok_approved")).ShouldBe(["percent", "fixed"]);
+        Names(router.Route(new Money(100_000, Currency.USD), "tok_approved")).ShouldBe(["fixed", "percent"]);
     }
 
     [Fact]
     public void Equal_fees_are_ordered_by_name_so_routing_is_repeatable() =>
-        Names(Router(Profile("b", 100, [Currency.USD]), Profile("a", 100, [Currency.USD])).Route(new Money(1000, Currency.USD)))
+        Names(Router(Profile("b", 100, [Currency.USD]), Profile("a", 100, [Currency.USD])).Route(new Money(1000, Currency.USD), "tok_approved"))
             .ShouldBe(["a", "b"]);
 
     [Fact]
@@ -69,7 +69,7 @@ public class ProcessorRouterTests
     {
         var rule = RoutingRule.Create(Currency.USD, null, null, ["bravo", "charlie"]);
 
-        Names(Router(Alpha, Bravo, Charlie).Route(new Money(10_000, Currency.USD), rule)).ShouldBe(["bravo", "charlie"]);
+        Names(Router(Alpha, Bravo, Charlie).Route(new Money(10_000, Currency.USD), "tok_approved", rule)).ShouldBe(["bravo", "charlie"]);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public class ProcessorRouterTests
     {
         var rule = RoutingRule.Create(null, null, null, ["removed", "charlie", "bravo"]);
 
-        Names(Router(Alpha, Bravo, Charlie).Route(new Money(10_000, Currency.ARS), rule)).ShouldBe(["bravo"]);
+        Names(Router(Alpha, Bravo, Charlie).Route(new Money(10_000, Currency.ARS), "tok_approved", rule)).ShouldBe(["bravo"]);
     }
 
     [Fact]
@@ -85,12 +85,61 @@ public class ProcessorRouterTests
     {
         var rule = RoutingRule.Create(null, null, null, ["charlie"]);
 
-        Names(Router(Alpha, Bravo, Charlie).Route(new Money(10_000, Currency.ARS), rule)).ShouldBe(["alpha", "bravo"]);
+        Names(Router(Alpha, Bravo, Charlie).Route(new Money(10_000, Currency.ARS), "tok_approved", rule)).ShouldBe(["alpha", "bravo"]);
     }
 
     [Fact]
     public void A_route_is_empty_when_no_processor_accepts_the_currency() =>
-        Router(Charlie).Route(new Money(1000, Currency.ARS)).ShouldBeEmpty();
+        Router(Charlie).Route(new Money(1000, Currency.ARS), "tok_approved").ShouldBeEmpty();
+
+    [Fact]
+    public void A_token_of_one_processor_goes_only_to_it_whatever_the_rules_say()
+    {
+        var rule = RoutingRule.Create(null, null, null, ["alpha"]);
+        var router = Router(Alpha, Bravo, Own("own", "own"), Own("other", "other"));
+
+        Names(router.Route(new Money(10_000, Currency.ARS), "own:visa:abc123")).ShouldBe(["own"]);
+        Names(router.Route(new Money(10_000, Currency.ARS), "own:visa:abc123", rule)).ShouldBe(["own"]);
+    }
+
+    [Theory]
+    [InlineData("own:visa:abc123", Currency.USD)] // Its processor does not accept the currency.
+    [InlineData("gone:visa:abc123", Currency.ARS)] // Its processor is not configured.
+    public void A_token_its_processor_cannot_take_goes_nowhere(string token, Currency currency) =>
+        Router(Alpha, Bravo, Own("own", "own")).Route(new Money(10_000, currency), token).ShouldBeEmpty();
+
+    [Theory]
+    [InlineData("tok_approved")]
+    [InlineData("own")]
+    [InlineData("OWN:abc")]
+    public void Any_other_token_never_reaches_a_processor_that_takes_only_its_own(string token)
+    {
+        var rule = RoutingRule.Create(null, null, null, ["own", "bravo"]);
+        var router = Router(Alpha, Bravo, Own("own", "own"));
+
+        Names(router.Route(new Money(10_000, Currency.ARS), token)).ShouldNotContain("own");
+        Names(router.Route(new Money(10_000, Currency.ARS), token, rule)).ShouldNotContain("own");
+    }
+
+    [Fact]
+    public void Only_a_processor_with_tokens_of_its_own_may_have_no_known_fee()
+    {
+        Should.Throw<ArgumentException>(() => Router(Alpha with { FeeBasisPoints = null }));
+        Should.Throw<InvalidOperationException>(() => Own("own", "own").Fee(new Money(1000, Currency.ARS)));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("o")]
+    [InlineData("Own")]
+    [InlineData("own:")]
+    [InlineData("tok_own")]
+    public void Token_prefixes_must_be_valid(string prefix) =>
+        Should.Throw<ArgumentException>(() => Router(Own("own", prefix)));
+
+    [Fact]
+    public void Two_processors_cannot_share_a_token_prefix() =>
+        Should.Throw<ArgumentException>(() => Router(Own("one", "own"), Own("two", "own")));
 
     [Fact]
     public void A_processor_is_found_by_its_exact_name()
@@ -121,6 +170,10 @@ public class ProcessorRouterTests
     [Fact]
     public void Two_processors_cannot_share_a_name() =>
         Should.Throw<ArgumentException>(() => Router(Alpha, Profile("alpha", 100, [Currency.USD])));
+
+    /// <summary>One that takes only the tokens its own card form makes, in ARS, for a fee nobody here knows.</summary>
+    private static ProcessorProfile Own(string name, string prefix) =>
+        new(name, new HashSet<Currency> { Currency.ARS }, FeeBasisPoints: null, new Dictionary<Currency, long>(), prefix);
 
     private static ProcessorProfile Profile(
         string name, int feeBasisPoints, Currency[] currencies, long arsFixed = 0, long usdFixed = 0) =>

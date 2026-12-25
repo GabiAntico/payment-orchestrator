@@ -874,3 +874,18 @@ Architecture, technology and process decisions, with the reasoning behind them. 
   - **Free-form metadata (key and value pairs):** more to validate, store and search, for one need.
   - **A unique reference per merchant:** it would refuse the second attempt to pay a declined order.
   - **Matching by prefix or ignoring case:** an exact match is what an order number needs, and it is the same on both databases.
+
+## D-055 — Tokens that belong to one processor
+
+- **Status:** Accepted · 2026-12-25
+- **Context:** the plan is to add a real processor in test mode, Mercado Pago (plan #68). The card's number goes from its form, in the customer's browser, straight to it, and comes back as a one-use token that only it can charge. Until now any processor took any token, and the simulated ones approve every token they do not know: a card would look paid without anyone charging it.
+- **Decision:**
+  - **The token says whose it is:** `prefix:…`, where the prefix (2 to 10 lowercase letters) is in the processor's profile (`TokenPrefix`). The rest is the processor's business.
+  - **Such a payment goes to that processor or nowhere.** The merchant's rules do not apply, because they choose among processors that could all charge it. There is no failover either, for the same reason.
+  - **An unknown prefix goes nowhere,** so a token sent to an orchestrator without that processor's credentials ends as `Failed` (`no_processor_available`), never as a simulated approval.
+  - **The other way round too:** such a processor never gets a token without its prefix, and a rule that names it is refused when it is saved.
+  - **Its fee can be unknown** (`feeBasisPoints: null`): it depends on the merchant's own agreement, and it is never compared with another by price. A processor that takes any token must have one.
+- **Rejected alternatives:**
+  - **A `processor` field in the payment request:** it could contradict the token, and a merchant that forgets it would still have its card approved by a simulator.
+  - **Letting the simulated processors refuse the tokens they do not know:** `tok_approved` is only an example, and merchants of the demo may use any.
+  - **Trying each processor until one accepts the token:** every other one would see a token that is not theirs.

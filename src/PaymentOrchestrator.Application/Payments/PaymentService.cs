@@ -59,7 +59,8 @@ public sealed class PaymentService(
         // The merchant's first matching rule chooses the route (D-024).
         var routing = await routings.FindAsync(merchantId, cancellationToken);
         // Processors whose circuit is open are skipped (D-026).
-        var remaining = new Queue<IPaymentProcessor>(processors.Route(command.Amount, routing?.Match(command.Amount)));
+        var remaining = new Queue<IPaymentProcessor>(
+            processors.Route(command.Amount, command.PaymentMethodToken, routing?.Match(command.Amount)));
         var first = NextAvailable(remaining, payment.Id);
         if (first is not null)
         {

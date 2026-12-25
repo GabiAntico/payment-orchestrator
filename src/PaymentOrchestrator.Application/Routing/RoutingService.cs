@@ -18,7 +18,8 @@ public sealed class RoutingService(
 
     /// <summary>Replaces all of the merchant's rules at once.</summary>
     /// <exception cref="DomainException">
-    /// A rule is invalid, or names a processor that does not exist or does not accept the rule's currency.
+    /// A rule is invalid, or names a processor that does not exist, does not accept the rule's currency or takes only
+    /// its own tokens.
     /// </exception>
     /// <param name="expectedRevision">
     /// The revision the rules were edited from (<see cref="MerchantRouting.RevisionOf"/>), or null to replace
@@ -77,6 +78,13 @@ public sealed class RoutingService(
         {
             var processor = processors.Find(name)
                 ?? throw new DomainException(DomainErrorCodes.UnknownProcessor, $"There is no processor named '{name}'.");
+
+            if (processor.Profile.TakesOnlyOwnTokens)
+            {
+                throw new DomainException(
+                    DomainErrorCodes.ProcessorTakesOnlyItsOwnTokens,
+                    $"The processor '{name}' takes the payments made with its own card form, and only those: rules do not apply to it.");
+            }
 
             if (rule.Currency is { } currency && !processor.Profile.Supports(currency))
             {

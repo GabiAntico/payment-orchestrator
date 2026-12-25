@@ -59,7 +59,15 @@ public sealed record RefundRequest(long Amount, string Currency);
 public sealed record Refund(Guid Id, long Amount, string Currency, string PaymentStatus, long PaymentRefundedAmount);
 
 /// <summary>A processor payments can go to (<c>GET /api/v1/processors</c>).</summary>
-public sealed record Processor(string Name, IReadOnlyList<string> Currencies, int FeeBasisPoints, IReadOnlyList<FixedFee> FixedFees, string Circuit)
+/// <param name="FeeBasisPoints">Null when the orchestrator does not know what it charges.</param>
+/// <param name="TakesOnlyOwnTokens">It takes the payments made with its own card form, and only those: rules cannot name it.</param>
+public sealed record Processor(
+    string Name,
+    IReadOnlyList<string> Currencies,
+    int? FeeBasisPoints,
+    IReadOnlyList<FixedFee> FixedFees,
+    string Circuit,
+    bool TakesOnlyOwnTokens = false)
 {
     public bool Accepts(string currency) => Currencies.Contains(currency, StringComparer.Ordinal);
 }

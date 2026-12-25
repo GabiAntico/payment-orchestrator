@@ -56,11 +56,16 @@ public static class Display
     public static string MoneyOrNone(long? minorUnits, string? currency) =>
         minorUnits is { } amount && currency is not null ? Money(amount, currency) : "—";
 
-    /// <summary>A processor's fee: "1.90 %", or "2.90 % + 250.00 ARS, 0.30 USD".</summary>
+    /// <summary>A processor's fee: "1.90 %", or "2.90 % + 250.00 ARS, 0.30 USD"; a dash when it is not known.</summary>
     public static string Fee(Processor processor)
     {
         ArgumentNullException.ThrowIfNull(processor);
-        var percentage = string.Create(CultureInfo.InvariantCulture, $"{processor.FeeBasisPoints / 100m:0.00} %");
+        if (processor.FeeBasisPoints is not { } basisPoints)
+        {
+            return "—";
+        }
+
+        var percentage = string.Create(CultureInfo.InvariantCulture, $"{basisPoints / 100m:0.00} %");
         return processor.FixedFees.Count == 0
             ? percentage
             : percentage + " + " + string.Join(", ", processor.FixedFees.Select(fee => Money(fee.Amount, fee.Currency)));
